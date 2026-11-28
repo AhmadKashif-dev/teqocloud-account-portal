@@ -1,0 +1,186 @@
+# Design decisions
+
+The important choices in this project and why they were made. Each entry gives the
+**decision**, the **reason** and, where useful, the **alternatives** and what would change in
+production.
+
+---
+
+## 1. Registration runs through a Lambda, with compensation
+
+- **Decision:** `POST /register` (public route) calls Cognito `SignUp`, then writes the profile
+  with DynamoDB `PutItem` and the condition `attribute_not_exists(userId)`. If the DynamoDB
+  write fails, the Lambda calls Cognito `AdminDeleteUser` to undo the sign-up, then returns an
+  error. If the undo also fails, the orphaned user's `sub` is logged for manual clean-up and the
+  original error is still returned.
+- **Why:** the task requires that no partial state is left when one of the two writes fails.
+  Cognito and DynamoDB share no transaction, so a compensating action (a small saga) is the
+  standard pattern. Doing both writes server-side keeps the guarantee in one place, where it is
+  unit-tested (`registration-service.test.ts`) and integration-tested (`register.test.ts`).
+- **Order:** Cognito first, because it is the write that can fail for user reasons (duplicate
+  email, weak password). The DynamoDB write rarely fails, so rollbacks stay rare.
+- **Alternatives:** a Cognito Post-Confirmation trigger creating the profile. Simpler, but the
+  profile only appears after confirmation, and the names and phone would have to travel as
+  Cognito attributes.
+- **In production:** a DLQ or alarm on the "rollback failed" log line, or a periodic job that
+  removes Cognito users without a profile.
+
+## 2. HTTP API with a Cognito JWT authorizer; the user id comes only from the claims
+
+- **Decision:** API Gateway HTTP API. `GET /profile` and `PUT /profile` use a JWT authorizer
+  bound to the User Pool and app client. Handlers read the user id only from
+  `requestContext.authorizer.jwt.claims.sub`, never from the path, query or body. The update
+  schema is strict, so a body containing `userId` or `email` is rejected with 400.
+- **Why:** HTTP API is cheaper and simpler than REST API and has a native JWT authorizer, which
+  checks the signature, expiry, issuer and client id before any Lambda runs. Taking the id from
+  the verified token makes "edit someone else's profile" impossible by construction, not by a
+  check that could be forgotten. Handlers still return 401 when the claims are missing, as
+  defence in depth.
+- **Token:** the SPA sends the **access token** (the token meant for APIs). The ID token
+  identifies the user to the client only.
+
+## 3. Login, confirmation and change password go from the browser straight to Cognito
+
+- **Decision:** the SPA calls the Cognito User Pools API directly with `fetch` (a 150-line
+  client in `frontend/src/auth/cognito.ts`), using `USER_PASSWORD_AUTH` for login,
+  `REFRESH_TOKEN_AUTH` for refresh, and `ConfirmSignUp`, `ResendConfirmationCode`,
+  `ChangePassword` and `GlobalSignOut`. The app client has no secret.
+- **Why:** Cognito owns credentials and sessions; passwords never pass through our Lambdas or
+  logs. These operations are public (authorised by the client id, a password, a code or the
+  user's access token), so the browser needs no AWS credentials. A thin `fetch` client keeps the
+  bundle small and makes every call easy to mock in MSW and Playwright.
+- **Trade-off:** with `USER_PASSWORD_AUTH` the password is sent to Cognito over TLS. SRP
+  (`USER_SRP_AUTH`) never sends the password, but needs an SRP library (Amplify or
+  `amazon-cognito-identity-js`) and is much harder to mock in tests. Switching later only
+  changes `CognitoClient.signIn` and one CDK flag (`authFlows: { userSrp: true }`).
+
+## 4. Layered backend: handler → service → repository / identity client
+
+- **Decision:** handlers parse the API Gateway event and map errors to HTTP responses; services
+  hold the business rules (validation, compensation); the repository (DynamoDB) and the identity
+  client (Cognito) wrap the AWS SDK behind small interfaces (`ProfileStore`,
+  `IdentityProvider`). Input is validated with Zod. Errors are typed (`ValidationError` → 400
+  with `fieldErrors`, `UnauthorizedError` → 401, `NotFoundError` → 404, `ConflictError` → 409);
+  anything else becomes a generic 500, and the details are only logged.
+- **Why:** each layer is tested at the right level: services and adapters with the SDK mocked
+  (`aws-sdk-client-mock`), and handlers and repositories against DynamoDB Local. The interfaces
+  make a fake identity provider trivial for integration tests, since there is no offline Cognito.
+- **Wiring:** each handler module creates its clients lazily, once per Lambda container, so
+  connections are reused across invocations and tests can inject their own dependencies.
+
+## 5. Monorepo with npm workspaces
+
+- **Decision:** `infra/` (CDK), `backend/` (Lambda code) and `frontend/` (React SPA) as npm
+  workspaces, with root scripts for test, deploy and destroy.
+- **Why:** one install, one lockfile and one test command for the reviewer. CDK bundles the
+  Lambdas straight from `backend/src` using the root lockfile.
+
+## 6. Runtime config generated at deploy time
+
+- **Decision:** the CDK stack writes `config.json` (region, API URL, User Pool id, app client
+  id) into the site bucket at deploy time (`Source.jsonData` in `BucketDeployment`). The SPA
+  fetches it on start-up. CloudFront never caches `/config.json`.
+- **Why:** nothing environment-specific is baked into the bundle, so the same build works in any
+  account or region, and no ids are hardcoded or committed. None of these values are secrets.
+
+## 7. CDK bootstrap with the default execution policy
+
+- **Decision:** the account and region are bootstrapped once with
+  `cdk bootstrap aws://<ACCOUNT_ID>/<REGION>`, using the default CloudFormation execution
+  policy (`AdministratorAccess`).
+- **Why:** bootstrap creates the staging S3 bucket and the IAM roles that `cdk deploy` uses to
+  upload assets and run CloudFormation. Admin is acceptable for a single-purpose demo account.
+- **In production:** pass `--cloudformation-execution-policies` with a least-privilege policy,
+  and let CI assume only the deploy role through GitHub OIDC, so CI holds no long-lived keys.
+
+## 8. One Lambda per route, each with least-privilege IAM
+
+- **Decision:** three functions. Register gets `dynamodb:PutItem` and
+  `cognito-idp:AdminDeleteUser` (for the rollback only). Get-profile gets `dynamodb:GetItem`.
+  Update-profile gets `dynamodb:UpdateItem`. CDK assertion tests pin these permissions.
+- **Why:** a bug or injection in one route cannot touch data another route does not need. The
+  functions are small and cold starts stay short.
+- **Runtime:** Node.js 26 (current LTS) on arm64 (Graviton, cheaper per ms). esbuild bundles
+  each handler; the AWS SDK v3 is not bundled because the runtime provides it. Each bundle is
+  about 450 KB, mostly Zod 4. `zod/mini` would shrink that if cold starts ever mattered.
+
+## 9. Tokens in sessionStorage, refreshed before expiry
+
+- **Decision:** after login, the access, ID and refresh tokens are kept in `sessionStorage`. An
+  access token that expires within 60 seconds is refreshed first; parallel requests share one
+  refresh. If the refresh fails, or the API answers 401, the session is cleared and the user is
+  sent to `/login` with "Your session has expired". Logout clears the session and calls
+  `GlobalSignOut` to revoke the refresh token.
+- **Why:** sessionStorage survives a reload but not closing the tab, and is not sent
+  automatically like cookies (no CSRF). Like any browser storage it is readable by injected
+  scripts, which is why the CSP (decision 10) matters.
+- **In production:** consider a backend-for-frontend with httpOnly cookies, or shorter
+  refresh-token lifetimes.
+
+## 10. Hosting: private S3 + CloudFront with OAC and a strict CSP
+
+- **Decision:** the bucket blocks all public access and only CloudFront can read it (Origin
+  Access Control). Responses carry HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, a
+  referrer policy, and a Content-Security-Policy whose `connect-src` allows only the region's
+  API Gateway and Cognito endpoints. Unknown paths return `index.html`, so client-side routes
+  such as `/profile` work on reload.
+- **Why:** the CSP makes the browser itself enforce "the frontend talks only to our API and
+  Cognito", and greatly limits what an XSS bug could do.
+
+## 11. Identity data in Cognito, profile data in DynamoDB
+
+- **Decision:** Cognito stores only the email (immutable) and password. First name, last name
+  and phone live only in DynamoDB, keyed by the Cognito `sub`. The email is copied into the
+  profile at registration for display.
+- **Why:** one source of truth per field, so there is no syncing when the profile changes.
+  Email changes are out of scope, so the copy cannot drift.
+
+## 12. Throttling and abuse limits
+
+- **Decision:** the API's default stage is limited to 10 requests per second (burst 20). Cognito
+  applies its own limits to sign-in, sign-up and code requests, and the UI shows a clear "too
+  many attempts" message for them.
+- **In production:** AWS WAF on CloudFront and the API, and a CAPTCHA or bot control on
+  registration.
+
+## 13. Everything is removed by one command
+
+- **Decision:** the table, User Pool, bucket (with `autoDeleteObjects`) and log groups use
+  `RemovalPolicy.DESTROY`.
+- **Why:** the task asks for one-command teardown, and this is a demo with no data to keep.
+- **In production:** `RETAIN` plus point-in-time recovery on the table, and deletion protection
+  on the User Pool.
+
+## 14. Testing strategy
+
+- **Backend unit** (Vitest + `aws-sdk-client-mock`): validation, the Cognito adapter's error
+  mapping, the repository's exact DynamoDB commands, the services (including both compensation
+  paths), and the handlers' HTTP mapping.
+- **Backend integration** (Vitest + Testcontainers + DynamoDB Local 3.3.2): the real handlers,
+  services and repository driven by realistic HTTP API v2 events, with a fake identity provider.
+  This covers rejection without verified claims, cross-user edits, the read-only email, and a
+  rollback caused by a real DynamoDB failure.
+- **Infrastructure** (Vitest + `aws-cdk-lib/assertions`): the security-relevant template:
+  authorizer placement, IAM actions, private bucket, OAC, CSP, password policy and client
+  secret.
+- **Frontend component** (Vitest + React Testing Library + MSW): every screen through the real
+  router and providers, with Cognito and the API mocked at the network level. Tests query by
+  accessible role and label, so they also check accessibility.
+- **E2E** (Playwright): the production build against an in-memory Cognito and API fake
+  (`e2e/support/mock-backend.ts`), covering the full journey plus negative and keyboard tests.
+- **Negative tests required by the task:** duplicate registration (unit, integration, component,
+  E2E), wrong password (component, E2E), expired token (component: 401 and failed refresh; E2E),
+  editing someone else's profile (unit, integration).
+- **Coverage:** an 80% line threshold, enforced on the backend services, repositories and
+  identity adapter, and on the frontend pages and components (currently about 100% and 97%).
+
+## 15. Library choices
+
+- **Zod** on both sides: one validation style, with readable field messages.
+- **React Hook Form** with the Zod resolver: uncontrolled inputs (few re-renders), and focus moves
+  to the first invalid field.
+- **React Router** with `RequireAuth` and `GuestOnly` route guards. After login, the user returns
+  to the page they first asked for.
+- **No UI kit:** plain semantic HTML and CSS keep the bundle small and the accessibility
+  behaviour explicit.
+- **TypeScript 6.0**, not 7: `typescript-eslint` does not support TypeScript 7 yet.

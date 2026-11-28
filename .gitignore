@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# CDK
+cdk.out/
+cdk.context.json.bak
+
+# Local runtime config for `npm run dev` (account-specific)
+frontend/config.local.json
+
+# Environment and secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+
+# Tests and coverage
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.vitest-cache/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# CDK deploy outputs (account-specific)
+infra/cdk-outputs.json
