@@ -82,6 +82,11 @@ describe('routing and session', () => {
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(screen.getByRole('link', { name: 'Account Portal' })).toBeInTheDocument();
     expect(screen.queryByText(/TeqoCloud/)).not.toBeInTheDocument();
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Home', 'Log in', 'Register']);
     for (const name of ['Log in', 'Register']) {
       const link = within(nav).getByRole('link', { name });
       expect(link).toHaveAttribute('data-slot', 'button');
@@ -110,6 +115,47 @@ describe('routing and session', () => {
     await user.click(await screen.findByRole('menuitemradio', { name: 'System' }));
     expect(localStorage.getItem('portal.theme')).toBeNull();
     expect(html).not.toHaveClass('dark'); // jsdom reports no OS dark-mode preference
+  });
+
+  it('opens the mobile menu drawer and closes it after navigating', async () => {
+    const { user } = await renderApp('/');
+    const burger = screen.getByRole('button', { name: 'Open menu' });
+    expect(burger).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(burger);
+
+    const drawer = screen.getByRole('dialog', { name: 'Menu' });
+    expect(burger).toHaveAttribute('aria-expanded', 'true');
+    const mobileNav = within(drawer).getByRole('navigation', { name: 'Mobile' });
+    expect(
+      within(mobileNav)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Home', 'Log in', 'Register']);
+
+    await user.click(within(mobileNav).getByRole('link', { name: 'Register' }));
+
+    expect(await screen.findByRole('heading', { name: 'Create an account' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(burger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('closes the drawer with its close button and offers log out when signed in', async () => {
+    signIn();
+    server.use(http.get(`${API_URL}/profile`, () => HttpResponse.json(PROFILE)));
+    const { user } = await renderApp('/profile');
+
+    await user.click(screen.getByRole('button', { name: 'Open menu' }));
+    const drawer = screen.getByRole('dialog', { name: 'Menu' });
+    expect(
+      within(drawer)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Home', 'Profile', 'Change password']);
+    expect(within(drawer).getByRole('button', { name: 'Log out' })).toBeInTheDocument();
+
+    await user.click(within(drawer).getByRole('button', { name: 'Close menu' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('starts in the saved theme', async () => {

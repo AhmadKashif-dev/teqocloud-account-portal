@@ -75,6 +75,27 @@ describe('Register page', () => {
     expect(await screen.findByText('Password must contain a symbol')).toBeInTheDocument();
   });
 
+  it('shows and hides the password with the eye button', async () => {
+    const { user } = await renderApp('/register');
+    const password = screen.getByLabelText(/^Password\*?$/);
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+
+    await user.type(password, 'secret');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(toggle);
+    expect(password).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toHaveValue('secret');
+  });
+
   it('marks required fields with an asterisk and lists them in the right order', async () => {
     await renderApp('/register');
 
@@ -256,6 +277,68 @@ describe('Confirm email step', () => {
       await screen.findByText('A new code is on its way. Check your inbox.'),
     ).toBeInTheDocument();
     expect(resent).toBe('ada@example.com');
+  });
+
+  it('uses six one-digit boxes that accept digits only', async () => {
+    const { user } = await renderApp('/register?confirm=ada%40example.com');
+    const code = screen.getByLabelText(/^Verification code/);
+
+    await user.type(code, '12ab34');
+
+    expect(code).toHaveValue('1234');
+    expect(code).toHaveAttribute('maxlength', '6');
+    expect(code).toHaveAttribute('inputmode', 'numeric');
+  });
+
+  it('counts down the 5 minutes a code is valid for', async () => {
+    sessionStorage.setItem('portal.codeSentAt.ada@example.com', String(Date.now() - 4 * 60 * 1000));
+    await renderApp('/register?confirm=ada%40example.com');
+
+    expect(screen.getByRole('timer')).toHaveTextContent(/^(1:00|0:59)$/);
+    expect(screen.getByLabelText(/^Verification code/)).toBeEnabled();
+  });
+
+  it('locks an expired code and unlocks it after sending a new one', async () => {
+    sessionStorage.setItem('portal.codeSentAt.ada@example.com', String(Date.now() - 6 * 60 * 1000));
+    server.use(cognito({ ResendConfirmationCode: () => cognitoOk({}) }));
+    const { user } = await renderApp('/register?confirm=ada%40example.com');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This code has expired. Send a new code to continue.',
+    );
+    expect(screen.getByLabelText(/^Verification code/)).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Confirm email' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Send a new code' }));
+
+    expect(
+      await screen.findByText('A new code is on its way. Check your inbox.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('timer')).toHaveTextContent(/^(5:00|4:59)$/);
+    expect(screen.getByLabelText(/^Verification code/)).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Confirm email' })).toBeInTheDocument();
+  });
+
+  it('starts the countdown when the code is first sent', async () => {
+    server.use(
+      http.post(`${API_URL}/register`, () =>
+        HttpResponse.json(
+          { email: 'ada@example.com', confirmationRequired: true },
+          { status: 201 },
+        ),
+      ),
+    );
+    const { user } = await renderApp('/register');
+
+    await fillForm(user);
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('timer')).toHaveTextContent(/^(5:00|4:59)$/);
+  });
+
+  it('explains the 5-minute rule when it does not know when the code was sent', async () => {
+    await renderApp('/register?confirm=ada%40example.com');
+    expect(screen.getByText(/Codes expire 5 minutes after they are sent/)).toBeInTheDocument();
   });
 
   it('reports throttling when resending too often', async () => {

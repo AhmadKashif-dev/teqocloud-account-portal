@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { Navigate, Route, Routes } from 'react-router';
+import { Route, Routes } from 'react-router';
 import { AuthProvider } from './auth/AuthContext';
 import type { CognitoClient } from './auth/cognito';
 import { Layout } from './components/Layout';
@@ -9,6 +9,7 @@ import type { AppConfig } from './config/config';
 
 // Each screen is its own chunk, so e.g. the login page does not download the phone picker
 // (country flags and numbering-plan data) that only Register and Profile need.
+const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
 const RegisterPage = lazy(() =>
   import('./pages/RegisterPage').then((m) => ({ default: m.RegisterPage })),
 );
@@ -28,7 +29,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Navigate to="/profile" replace />} />
+        <Route index element={<HomePage />} />
         <Route element={<GuestOnly />}>
           <Route path="register" element={<RegisterPage />} />
           <Route path="login" element={<LoginPage />} />

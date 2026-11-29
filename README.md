@@ -8,7 +8,7 @@ log in and out, change their password, and view and edit their own profile.
 - **Identity:** Amazon Cognito User Pool; protected routes use a Cognito JWT authorizer
 - **Data:** Amazon DynamoDB, one profile item per user, keyed by the Cognito `sub`
 - **Infrastructure:** AWS CDK v2 (TypeScript); one command deploys, one destroys
-- **Tests:** 142 tests (unit, integration, component, E2E) that run offline with one command
+- **Tests:** 155 tests (unit, integration, component, E2E) that run offline with one command
 
 ---
 
@@ -127,9 +127,9 @@ npm test                 # everything: unit → integration → E2E (Docker must
 
 | Command                                                       | What runs                                                                                   | Tools                                                 |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `npm run test:unit`                                           | backend unit (52), frontend component (52), CDK templates (19)                              | Vitest, aws-sdk-client-mock, RTL, MSW, CDK assertions |
+| `npm run test:unit`                                           | backend unit (52), frontend component (64), CDK templates (19)                              | Vitest, aws-sdk-client-mock, RTL, MSW, CDK assertions |
 | `npm run test:integration`                                    | backend handlers + repository against DynamoDB Local (13)                                   | Vitest, Testcontainers                                |
-| `npm run test:e2e`                                            | production build in Chromium against a mocked Cognito and API, under the production CSP (6) | Playwright                                            |
+| `npm run test:e2e`                                            | production build in Chromium against a mocked Cognito and API, under the production CSP (7) | Playwright                                            |
 | `npm run coverage`                                            | coverage, with an 80% line threshold on the backend service layer and frontend forms        | Vitest + v8                                           |
 | `npm run lint` / `npm run typecheck` / `npm run format:check` | static checks                                                                               | ESLint, TypeScript, Prettier                          |
 
@@ -156,7 +156,20 @@ frontend pages, components and theme 98% lines (the generated shadcn primitives 
   shows or clears its error as you type. Required fields are marked `*`, explained by a "Fields
   marked * are required" note, and announced as required to screen readers via
   `aria-required`. The password fields show a live checklist of the policy.
-- **Registration order:** first name, last name, email, password, phone.
+- **Registration order:** first name, last name, email, password, phone, each on its own line.
+- **Passwords:** every password field (register, login, and all three on change password) has
+  an eye button to show or hide the text. It is a real button with `aria-pressed` and a label
+  that says what it will do ("Show password" / "Hide password").
+- **Email confirmation:** shadcn's InputOTP, six one-digit boxes that accept digits only, with
+  one-time-code autofill. A **5-minute countdown** runs from when the code was sent; when it
+  reaches zero the boxes lock and the user must send a new code (see design decision 18 for why
+  this is enforced in the UI).
+- **Home page** (`/`, public): an introduction to Kashif Ahmad with skills, and an "AI &
+  technology" section of **sample articles** (labelled as sample content) and trending topics.
+- **Navigation:** Home, Log in and Register (or Home, Profile, Change password and Log out) on
+  desktop. On small screens a **burger button opens a side drawer** with the same links. The
+  drawer is a native modal `<dialog>`: focus is trapped inside, Escape or the backdrop closes it,
+  and focus returns to the burger button.
 - **Phone:** an international phone input (`react-phone-number-input`, built on Google's
   libphonenumber) with a searchable shadcn country picker (flag + calling code). The number is
   validated against the selected country's numbering plan and sent in E.164
@@ -168,7 +181,8 @@ frontend pages, components and theme 98% lines (the generated shadcn primitives 
   `border-destructive`, `text-success`, …). Changing the palette, for example the brand colour
   `--primary`, means editing one variable.
 - **CSP-safe:** no inline scripts or styles, flag icons bundled as SVG, Radix menus used in
-  non-modal mode, and Zod in `jitless` mode. The E2E suite serves the production CSP and fails
+  non-modal mode, the drawer on a native `<dialog>`, input-otp's CSS shipped in our stylesheet
+  instead of injected, and Zod in `jitless` mode. The E2E suite serves the production CSP and fails
   on any violation.
 
 ## Deploy
@@ -300,25 +314,27 @@ stack and never committed, so the same build works in any account or region.
 
 Open the `SiteUrl` output in a browser.
 
-1. **Register:** go to **Register** and fill in your email, a password (at least 8 characters
+1. **Home:** the landing page introduces Kashif Ahmad and shows sample AI and technology content.
+   Try the burger menu on a narrow window and the theme switcher (sun/moon icon).
+2. **Register:** go to **Register** and fill in your email, a password (at least 8 characters
    with upper and lower case letters, a number and a symbol), your first and last name, and
    optionally a phone number in international format (`+358401234567`).
    - Try an invalid email or a weak password: each field shows its own error.
    - Register the same email twice: the second attempt shows "An account with this email
      already exists" on the email field.
-2. **Confirm email:** Cognito emails a 6-digit code. Enter it on the confirmation step, or use
-   **Send a new code**. A wrong code is rejected with a clear message. Check your spam folder
+3. **Confirm email:** Cognito emails a 6-digit code. Enter it in the six boxes within 5 minutes (the
+   countdown shows the time left), or use **Send a new code**. A wrong code is rejected with a clear message. Check your spam folder
    too; Cognito's default sender is limited to 50 emails a day, which is enough for a demo.
-3. **Log in:** after confirmation you land on **Log in** with your email filled in. A wrong
+4. **Log in:** after confirmation you land on **Log in** with your email filled in. A wrong
    password shows "Incorrect email or password." Logging in before confirming offers a link back
    to the code step.
-4. **View and edit your profile:** **Profile** shows your details, with the email read-only.
+5. **View and edit your profile:** **Profile** shows your details, with the email read-only.
    Change your name or phone and press **Save changes**; the saved profile is shown again.
    Clearing the phone number removes it.
-5. **Change password:** enter your current password and the new one twice. The new password must
+6. **Change password:** enter your current password and the new one twice. The new password must
    meet the policy and differ from the current one; a wrong current password is rejected. Log out
    and back in with the new password to check.
-6. **Log out:** the session is cleared and the refresh token revoked. Opening `/profile` now
+7. **Log out:** the session is cleared and the refresh token revoked. Opening `/profile` now
    redirects to **Log in**.
 
 To see the authorizer working, call the API without a token:

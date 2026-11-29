@@ -42,6 +42,7 @@ test('full journey: register, confirm, log in, edit profile, change password, lo
 
   // Confirm email
   await expect(page.getByRole('heading', { name: 'Confirm your email' })).toBeVisible();
+  await expect(page.getByRole('timer')).toHaveText(/^(5:00|4:5\d)$/);
   await page.getByLabel('Verification code').fill(CONFIRMATION_CODE);
   await page.getByRole('button', { name: 'Confirm email' }).click();
 
@@ -75,9 +76,9 @@ test('full journey: register, confirm, log in, edit profile, change password, lo
 
   // Change password
   await page.getByRole('link', { name: 'Change password' }).click();
-  await page.getByLabel('Current password').fill(PASSWORD);
+  await page.getByLabel(/^Current password/).fill(PASSWORD);
   await page.getByLabel(/^New password\*?$/).fill(NEW_PASSWORD);
-  await page.getByLabel('Repeat new password').fill(NEW_PASSWORD);
+  await page.getByLabel(/^Repeat new password/).fill(NEW_PASSWORD);
   await page.getByRole('button', { name: 'Change password' }).click();
   await expect(page.getByRole('status')).toHaveText('Your password has been changed.');
 
@@ -160,4 +161,29 @@ test('the theme can be switched to dark and survives a reload', async ({ page })
   await expect(page.locator('html')).toHaveClass(/dark/);
   const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(background).not.toBe('rgb(255, 255, 255)');
+});
+
+test('home page and the mobile menu drawer', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+
+  await expect(page.getByRole('heading', { level: 1, name: "Hi, I'm Kashif Ahmad" })).toBeVisible();
+  await expect(page.getByText('Sample content')).toBeVisible();
+  // On a phone the inline navigation is replaced by the burger menu.
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Menu' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole('link')).toHaveText(['Home', 'Log in', 'Register']);
+
+  // Escape closes it and focus returns to the burger button.
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
+
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  await drawer.getByRole('link', { name: 'Register' }).click();
+  await expect(page.getByRole('heading', { name: 'Create an account' })).toBeVisible();
+  await expect(drawer).toBeHidden();
 });

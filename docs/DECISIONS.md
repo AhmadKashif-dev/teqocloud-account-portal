@@ -209,6 +209,13 @@ production.
     which `style-src 'self'` blocks. The CLI-added Dialog and ScrollArea were not used for the
     same reason.
   - Flags are bundled SVG components, not images from a CDN (`img-src 'self' data:`).
+  - The mobile drawer is a native `<dialog>` opened with `showModal()` rather than shadcn's
+    Sheet (a Radix modal Dialog, whose scroll lock injects a `<style>` tag). The browser provides
+    the focus trap, inert background, Escape handling and `::backdrop`; scroll is locked by setting
+    `overflow` through the CSSOM, which the CSP allows.
+  - input-otp (behind shadcn's InputOTP) creates a `<style id="input-otp-style">` at runtime.
+    `index.html` contains a `<template>` with that id, so the library skips the step, and its five
+    rules live in `index.css`.
   - Zod runs in `jitless` mode: its default `new Function` probe made the browser report a CSP
     violation on every page load. It was caught and harmless, but noisy.
 - **Why keep the strict CSP instead of loosening it:** it is the main defence for tokens in
@@ -231,3 +238,17 @@ production.
 - **In production:** a staging stage, a required reviewer on the production environment (the
   trust condition would then use `environment:production`), and a narrower bootstrap execution
   policy.
+
+## 18. Verification codes expire after 5 minutes in the UI
+
+- **Decision:** the confirmation step shows a 5-minute countdown from when the code was sent
+  (stored per email in `sessionStorage`). At zero the code boxes lock and only **Send a new code**
+  remains; sending one restarts the countdown.
+- **Why in the UI:** Cognito accepts a sign-up confirmation code for 24 hours, and that lifetime
+  cannot be configured. A user who bypasses the UI could still submit an older code straight to
+  Cognito within those 24 hours.
+- **Server-enforced alternative:** issue our own codes: generate one in the register Lambda,
+  store its hash with `expiresAt` (and a DynamoDB TTL), email it through Amazon SES, and confirm
+  through a `POST /confirm` Lambda that checks expiry and attempts before calling
+  `AdminConfirmSignUp`. This needs SES with a verified domain (out of sandbox), so it was left as a
+  documented next step.

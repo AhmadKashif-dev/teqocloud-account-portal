@@ -8,7 +8,7 @@ export function NotFoundPage() {
   return (
     <PageCard title="Page not found" description="The page you were looking for doesn't exist.">
       <Button asChild className="justify-self-start">
-        <Link to="/profile">Go to your profile</Link>
+        <Link to="/">Go to the home page</Link>
       </Button>
     </PageCard>
   );

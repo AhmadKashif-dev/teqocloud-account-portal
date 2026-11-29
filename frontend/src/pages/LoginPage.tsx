@@ -9,6 +9,7 @@ import { FormAlert } from '../components/FormAlert';
 import { PageCard } from '../components/PageCard';
 import { RequiredNote } from '../components/RequiredNote';
 import { SubmitButton } from '../components/SubmitButton';
+import { PasswordField } from '../components/PasswordField';
 import { TextField } from '../components/TextField';
 import { TextLink } from '../components/TextLink';
 import { usePageTitle } from '../components/usePageTitle';
@@ -92,9 +93,8 @@ export function LoginPage() {
           error={errors.email?.message}
           {...register('email')}
         />
-        <TextField
+        <PasswordField
           label="Password"
-          type="password"
           autoComplete="current-password"
           required
           error={errors.password?.message}

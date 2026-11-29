@@ -9,7 +9,7 @@ import { PageCard } from '../components/PageCard';
 import { PasswordRequirements } from '../components/PasswordRequirements';
 import { RequiredNote } from '../components/RequiredNote';
 import { SubmitButton } from '../components/SubmitButton';
-import { TextField } from '../components/TextField';
+import { PasswordField } from '../components/PasswordField';
 import { usePageTitle } from '../components/usePageTitle';
 import { changePasswordSchema, type ChangePasswordValues } from '../validation';
 
@@ -73,26 +73,23 @@ export function ChangePasswordPage() {
       <FormAlert kind="error">{formError}</FormAlert>
       <RequiredNote />
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="grid gap-5">
-        <TextField
+        <PasswordField
           label="Current password"
-          type="password"
           autoComplete="current-password"
           required
           error={errors.currentPassword?.message}
           {...register('currentPassword', { deps: ['newPassword'] })}
         />
-        <TextField
+        <PasswordField
           label="New password"
-          type="password"
           autoComplete="new-password"
           required
           hint={<PasswordRequirements password={password} />}
           error={errors.newPassword?.message}
           {...register('newPassword', { deps: ['confirmPassword'] })}
         />
-        <TextField
+        <PasswordField
           label="Repeat new password"
-          type="password"
           autoComplete="new-password"
           required
           error={errors.confirmPassword?.message}

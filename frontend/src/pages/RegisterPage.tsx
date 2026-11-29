@@ -4,12 +4,14 @@ import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/useApi';
+import { recordCodeSent } from '../auth/codeExpiry';
 import { FormAlert } from '../components/FormAlert';
 import { PageCard } from '../components/PageCard';
 import { PasswordRequirements } from '../components/PasswordRequirements';
 import { PhoneField } from '../components/PhoneField';
 import { RequiredNote } from '../components/RequiredNote';
 import { SubmitButton } from '../components/SubmitButton';
+import { PasswordField } from '../components/PasswordField';
 import { TextField } from '../components/TextField';
 import { TextLink } from '../components/TextLink';
 import { usePageTitle } from '../components/usePageTitle';
@@ -46,6 +48,7 @@ export function RegisterPage() {
     setFormError(null);
     try {
       const result = await api.register({ ...values, phone: values.phone || undefined });
+      recordCodeSent(result.email);
       setPending({ email: result.email, destination: result.codeDeliveryDestination });
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0) {
@@ -103,9 +106,8 @@ export function RegisterPage() {
           error={errors.email?.message}
           {...register('email')}
         />
-        <TextField
+        <PasswordField
           label="Password"
-          type="password"
           autoComplete="new-password"
           required
           hint={<PasswordRequirements password={password} />}

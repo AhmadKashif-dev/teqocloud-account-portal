@@ -2,14 +2,37 @@ import { LoaderCircle, LogOut } from 'lucide-react';
 import { Suspense } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { Button } from '@/components/ui/button';
-import { ThemeToggle } from '../theme/ThemeToggle';
 import { useAuth } from '../auth/AuthContext';
+import { ThemeToggle } from '../theme/ThemeToggle';
+import { MobileNavDrawer } from './MobileNavDrawer';
 
-const navButton = 'aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground';
+export interface NavItem {
+  to: string;
+  label: string;
+  /** Shown as a filled button (e.g. Register). */
+  primary?: boolean;
+  /** Shown as an outlined button (e.g. Log in). */
+  outline?: boolean;
+}
+
+const SIGNED_IN: NavItem[] = [
+  { to: '/', label: 'Home' },
+  { to: '/profile', label: 'Profile' },
+  { to: '/change-password', label: 'Change password' },
+];
+
+const SIGNED_OUT: NavItem[] = [
+  { to: '/', label: 'Home' },
+  { to: '/login', label: 'Log in', outline: true },
+  { to: '/register', label: 'Register', primary: true },
+];
+
+const current = 'aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground';
 
 export function Layout() {
   const { session, logout } = useAuth();
   const navigate = useNavigate();
+  const items = session ? SIGNED_IN : SIGNED_OUT;
 
   async function handleLogout() {
     await logout();
@@ -25,50 +48,41 @@ export function Layout() {
         Skip to main content
       </a>
       <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
           <Link to="/" className="text-lg font-semibold tracking-tight">
             Account Portal
           </Link>
-          <nav aria-label="Main">
-            <ul className="flex flex-wrap items-center gap-2">
-              {session ? (
-                <>
-                  <li>
-                    <Button asChild variant="ghost" className={navButton}>
-                      <NavLink to="/profile">Profile</NavLink>
+          <div className="flex items-center gap-1">
+            {/* Desktop navigation */}
+            <nav aria-label="Main" className="hidden md:block">
+              <ul className="flex items-center gap-2">
+                {items.map((item) => (
+                  <li key={item.to}>
+                    <Button
+                      asChild
+                      variant={item.primary ? 'default' : item.outline ? 'outline' : 'ghost'}
+                      className={item.primary ? undefined : current}
+                    >
+                      <NavLink to={item.to} end={item.to === '/'}>
+                        {item.label}
+                      </NavLink>
                     </Button>
                   </li>
-                  <li>
-                    <Button asChild variant="ghost" className={navButton}>
-                      <NavLink to="/change-password">Change password</NavLink>
-                    </Button>
-                  </li>
+                ))}
+                {session ? (
                   <li>
                     <Button variant="outline" onClick={handleLogout}>
                       <LogOut aria-hidden="true" />
                       Log out
                     </Button>
                   </li>
-                </>
-              ) : (
-                <>
-                  <li>
-                    <Button asChild variant="outline">
-                      <NavLink to="/login">Log in</NavLink>
-                    </Button>
-                  </li>
-                  <li>
-                    <Button asChild>
-                      <NavLink to="/register">Register</NavLink>
-                    </Button>
-                  </li>
-                </>
-              )}
-              <li>
-                <ThemeToggle />
-              </li>
-            </ul>
-          </nav>
+                ) : null}
+              </ul>
+            </nav>
+            <ThemeToggle />
+            {/* Mobile navigation */}
+            <MobileNavDrawer items={items} onLogout={session ? handleLogout : undefined} />
+          </div>
         </div>
       </header>
       <main id="main" tabIndex={-1} className="flex-1 px-4 py-10 outline-none">

@@ -50,6 +50,23 @@ describe('Change password page', () => {
     expect(screen.getByLabelText(/^Current password/)).toHaveValue('');
   });
 
+  it('has a show/hide button on each of the three password fields', async () => {
+    signIn();
+    const { user } = await renderApp('/change-password');
+
+    for (const label of ['current password', 'new password', 'repeat new password']) {
+      const toggle = screen.getByRole('button', { name: `Show ${label}` });
+      await user.click(toggle);
+      expect(screen.getByRole('button', { name: `Hide ${label}` })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+    }
+    for (const input of [/^Current password/, /^New password/, /^Repeat new password/]) {
+      expect(screen.getByLabelText(input)).toHaveAttribute('type', 'text');
+    }
+  });
+
   it('requires the new password to differ from the current one', async () => {
     signIn();
     let calls = 0;

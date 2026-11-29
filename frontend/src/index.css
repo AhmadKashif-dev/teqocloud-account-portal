@@ -115,3 +115,32 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/*
+ * input-otp (used by the shadcn InputOTP) normally injects these rules into a <style> tag it
+ * creates at runtime, which the site's CSP (style-src 'self') blocks. index.html contains a
+ * placeholder element with id "input-otp-style" so the library skips that step, and the same
+ * rules are shipped here instead.
+ */
+[data-input-otp]::selection {
+  background: transparent !important;
+  color: transparent !important;
+}
+[data-input-otp]:autofill,
+[data-input-otp]:-webkit-autofill {
+  background: transparent !important;
+  color: transparent !important;
+  border-color: transparent !important;
+  opacity: 0 !important;
+  box-shadow: none !important;
+  -webkit-box-shadow: none !important;
+  -webkit-text-fill-color: transparent !important;
+}
+@supports (-webkit-touch-callout: none) {
+  [data-input-otp] {
+    letter-spacing: -0.6em !important;
+  }
+}
+[data-input-otp] + * {
+  pointer-events: all !important;
+}
