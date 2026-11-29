@@ -270,7 +270,11 @@ gh variable set AWS_DEPLOY_ROLE_ARN --body "<DeployRoleArn output>"
 ```
 
 For a fork or another repository, pass `-c githubRepository=<owner>/<repo>` to the `cdk`
-commands (or change the default in `infra/bin/app.ts`). An AWS account can have only one
+commands (or change the defaults in `infra/bin/app.ts`). If the repository uses GitHub's
+**immutable OIDC subjects** (which contain the owner and repository IDs), also pass
+`-c githubSubjectPrefix=<prefix>`, taking the prefix from
+`gh api repos/<owner>/<repo>/actions/oidc/customization/sub --jq .sub_claim_prefix`. Otherwise
+AWS rejects the token with "Not authorized to perform sts:AssumeRoleWithWebIdentity". An AWS account can have only one
 GitHub OIDC provider; if one already exists, remove it from the stack and pass its ARN instead.
 To remove CI access: `AWS_PROFILE=<your-profile> npm run ci:destroy`.
 

@@ -53,6 +53,28 @@ describe('CiStack', () => {
     ]);
   });
 
+  it('supports GitHub immutable subjects (owner and repository IDs)', () => {
+    const stack = new CiStack(new App(), 'TestCiImmutable', {
+      env: { account: '123456789012', region: 'eu-west-1' },
+      githubRepository: 'example-org/example-repo',
+      subjectPrefix: 'repo:example-org@111/example-repo@222',
+    });
+    Template.fromStack(stack).hasResourceProperties('AWS::IAM::Role', {
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Condition: {
+              StringEquals: Match.objectLike({
+                'token.actions.githubusercontent.com:sub':
+                  'repo:example-org@111/example-repo@222:ref:refs/heads/main',
+              }),
+            },
+          }),
+        ],
+      },
+    });
+  });
+
   it('outputs the role ARN for the GitHub repository variable', () => {
     expect(Object.keys(template.findOutputs('*'))).toContain('DeployRoleArn');
   });

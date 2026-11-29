@@ -16,8 +16,13 @@ const env = {
 new PortalStack(app, 'TeqoPortal', { env });
 
 // CI access for GitHub Actions: deployed once by hand with `npm run ci:deploy`.
+// For a fork: -c githubRepository=owner/name -c githubSubjectPrefix=repo:owner@id/name@id
 new CiStack(app, 'TeqoPortalCi', {
   env,
   githubRepository:
     app.node.tryGetContext('githubRepository') ?? 'AhmadKashif-dev/teqocloud-account-portal',
+  // This repository uses GitHub's immutable OIDC subjects (owner and repository IDs).
+  subjectPrefix:
+    app.node.tryGetContext('githubSubjectPrefix') ??
+    'repo:AhmadKashif-dev@93014632/teqocloud-account-portal@1475866408',
 });

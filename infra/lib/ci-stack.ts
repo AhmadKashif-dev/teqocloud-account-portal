@@ -11,6 +11,13 @@ import type { Construct } from 'constructs';
 export interface CiStackProps extends StackProps {
   /** GitHub repository allowed to deploy, as "owner/name". */
   githubRepository: string;
+  /**
+   * The repository's OIDC subject prefix when it uses GitHub's immutable subjects, e.g.
+   * "repo:owner@123/name@456". Get it with:
+   *   gh api repos/<owner>/<name>/actions/oidc/customization/sub --jq .sub_claim_prefix
+   * Defaults to the classic name-based prefix "repo:owner/name".
+   */
+  subjectPrefix?: string;
   /** Branch allowed to deploy. */
   branch?: string;
 }
@@ -31,6 +38,9 @@ export class CiStack extends Stack {
   constructor(scope: Construct, id: string, props: CiStackProps) {
     super(scope, id, props);
     const branch = props.branch ?? 'main';
+    // Immutable subjects include the owner and repository IDs, so a renamed or re-created
+    // repository with the same name can never match.
+    const subject = `${props.subjectPrefix ?? `repo:${props.githubRepository}`}:ref:refs/heads/${branch}`;
 
     const github = new OidcProviderNative(this, 'GitHubOidcProvider', {
       url: GITHUB_OIDC_URL,
@@ -44,7 +54,7 @@ export class CiStack extends Stack {
         StringEquals: {
           'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
           // Only workflow runs for pushes to this exact repository and branch.
-          'token.actions.githubusercontent.com:sub': `repo:${props.githubRepository}:ref:refs/heads/${branch}`,
+          'token.actions.githubusercontent.com:sub': subject,
         },
       }),
     });
