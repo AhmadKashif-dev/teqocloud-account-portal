@@ -184,6 +184,22 @@ describe('PortalStack', () => {
     });
   });
 
+  it('leaves nothing behind on destroy: no resource is retained', () => {
+    const retained = Object.entries(
+      template.toJSON().Resources as Record<string, { DeletionPolicy?: string }>,
+    )
+      .filter(([, resource]) => resource.DeletionPolicy && resource.DeletionPolicy !== 'Delete')
+      .map(([id]) => id);
+    expect(retained).toEqual([]);
+  });
+
+  it('gives every Lambda an explicit log group that is deleted with the stack', () => {
+    const logGroups = Object.values(template.findResources('AWS::Logs::LogGroup'));
+    // 3 API functions + the site-deployment helper.
+    expect(logGroups).toHaveLength(4);
+    for (const group of logGroups) expect(group.DeletionPolicy).toBe('Delete');
+  });
+
   it('exposes the values a reviewer needs as outputs', () => {
     const outputs = Object.keys(template.findOutputs('*'));
     expect(outputs).toEqual(

@@ -1,4 +1,5 @@
-import { CfnOutput, Stack, type StackProps } from 'aws-cdk-lib';
+import { CfnOutput, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import type { Construct } from 'constructs';
 import { existsSync } from 'node:fs';
@@ -53,6 +54,12 @@ export class PortalStack extends Stack {
       distribution: hosting.distribution,
       distributionPaths: ['/*'],
       memoryLimit: 256,
+      // By default CDK gives this helper Lambda a log group that is *retained* on destroy;
+      // ours is deleted with the stack, so `npm run destroy` leaves nothing behind.
+      logGroup: new LogGroup(this, 'DeploySiteLogs', {
+        retention: RetentionDays.ONE_WEEK,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
     });
 
     new CfnOutput(this, 'SiteUrl', { value: hosting.siteUrl });

@@ -8,7 +8,8 @@ log in and out, change their password, and view and edit their own profile.
 - **Identity:** Amazon Cognito User Pool; protected routes use a Cognito JWT authorizer
 - **Data:** Amazon DynamoDB, one profile item per user, keyed by the Cognito `sub`
 - **Infrastructure:** AWS CDK v2 (TypeScript); one command deploys, one destroys
-- **Tests:** 155 tests (unit, integration, component, E2E) that run offline with one command
+- **Tests:** 158 tests (unit, integration, component, E2E) that run offline with one command
+- **CI/CD:** GitHub Actions tests every change and deploys every push to `main`, using OIDC (no stored AWS keys)
 
 ---
 
@@ -19,6 +20,7 @@ log in and out, change their password, and view and edit their own profile.
 - [Prerequisites](#prerequisites)
 - [Install](#install)
 - [Test](#test)
+- [User interface](#user-interface)
 - [Deploy](#deploy)
 - [Destroy](#destroy)
 - [CI/CD](#cicd)
@@ -65,7 +67,7 @@ enforces this in the browser.
 | Feature           | Flow                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Register          | SPA → `POST /register` → Lambda validates the input (Zod) → Cognito `SignUp` → DynamoDB `PutItem` with `attribute_not_exists(userId)`. If the put fails, the Lambda calls `AdminDeleteUser` to roll back, so either both records exist or neither does. Cognito emails a 6-digit code.                                                                                                                  |
-| Confirm email     | SPA → Cognito `ConfirmSignUp` (code) or `ResendConfirmationCode`.                                                                                                                                                                                                                                                                                                                                       |
+| Confirm email     | SPA → Cognito `ConfirmSignUp` (6-digit code, entered within a 5-minute UI countdown) or `ResendConfirmationCode`.                                                                                                                                                                                                                                                                                       |
 | Log in / out      | SPA → Cognito `InitiateAuth` (`USER_PASSWORD_AUTH`) → tokens kept in `sessionStorage`. Access tokens are refreshed (`REFRESH_TOKEN_AUTH`) shortly before they expire. Logout clears the session and calls `GlobalSignOut` to revoke the refresh token.                                                                                                                                                  |
 | Change password   | SPA → Cognito `ChangePassword` with the user's access token, current password and new password.                                                                                                                                                                                                                                                                                                         |
 | View/edit profile | SPA → `GET`/`PUT /profile` with `Authorization: Bearer <access token>`. API Gateway's JWT authorizer verifies the token first (signature, expiry, issuer, client id). The Lambda takes the user id only from the verified `sub` claim. The update is strict (`userId` and `email` in the body are rejected), conditional on the profile existing, and returns the saved item (`ReturnValues: ALL_NEW`). |
@@ -74,6 +76,7 @@ enforces this in the browser.
 
 ```
 .
+├── .github/workflows/       CI (tests on pull requests) and Deploy (tests + deploy on main)
 ├── backend/                 Lambda code (TypeScript)
 │   ├── src/handlers/        register, get-profile, update-profile (API Gateway ↔ service)
 │   ├── src/services/        business rules: registration with rollback, profile read/update
@@ -82,19 +85,23 @@ enforces this in the browser.
 │   ├── src/lib/             validation (Zod), errors, HTTP helpers, auth claims, logging
 │   └── test/                unit/ (SDK mocked), integration/ (DynamoDB Local), support/
 ├── frontend/                React SPA
-│   ├── src/pages/           Register (+ confirm), Login, Profile, Change password
+│   ├── src/pages/           Home, Register (+ confirm with OTP), Login, Profile, Change password, Not found
 │   ├── src/auth/            Cognito client, session, AuthContext
 │   ├── src/api/             API client
-│   ├── src/components/      form fields (text, phone with country picker), alerts, cards, layout, route guards
+│   ├── src/components/      fields (text, password with show/hide, phone with country picker), alerts,
+│   │                        cards, layout + mobile drawer, route guards
+│   ├── src/content/         Home page content (about + sample articles)
 │   ├── src/components/ui/   shadcn/ui primitives (generated by the shadcn CLI)
 │   ├── src/theme/           light/dark/system theme provider and switcher
-│   ├── src/index.css        Tailwind + the colour tokens for both themes
+│   ├── src/index.css        Tailwind, the colour tokens for both themes, drawer animations
+│   ├── public/theme-init.js applies the saved theme before React renders (no flash)
 │   └── e2e/                 Playwright tests + in-memory Cognito/API fake
 ├── infra/                   CDK app
 │   ├── bin/app.ts           entry point
-│   ├── lib/portal-stack.ts  the stack: wires the constructs, deploys the SPA and config.json
+│   ├── lib/portal-stack.ts  the app stack: wires the constructs, deploys the SPA and config.json
+│   ├── lib/ci-stack.ts      the CI stack: GitHub OIDC provider + deploy role (deployed once)
 │   ├── lib/constructs/      data (DynamoDB), auth (Cognito), api (Lambdas + HTTP API), hosting
-│   └── test/                template assertions
+│   └── test/                template assertions for both stacks
 └── docs/DECISIONS.md        design decisions and trade-offs
 ```
 
@@ -127,14 +134,14 @@ npm test                 # everything: unit → integration → E2E (Docker must
 
 | Command                                                       | What runs                                                                                   | Tools                                                 |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `npm run test:unit`                                           | backend unit (52), frontend component (64), CDK templates (19)                              | Vitest, aws-sdk-client-mock, RTL, MSW, CDK assertions |
+| `npm run test:unit`                                           | backend unit (52), frontend component (64), CDK templates (22)                              | Vitest, aws-sdk-client-mock, RTL, MSW, CDK assertions |
 | `npm run test:integration`                                    | backend handlers + repository against DynamoDB Local (13)                                   | Vitest, Testcontainers                                |
 | `npm run test:e2e`                                            | production build in Chromium against a mocked Cognito and API, under the production CSP (7) | Playwright                                            |
 | `npm run coverage`                                            | coverage, with an 80% line threshold on the backend service layer and frontend forms        | Vitest + v8                                           |
 | `npm run lint` / `npm run typecheck` / `npm run format:check` | static checks                                                                               | ESLint, TypeScript, Prettier                          |
 
 Current coverage: backend service layer (services, repository, Cognito adapter) 100% lines;
-frontend pages, components and theme 98% lines (the generated shadcn primitives in
+frontend pages, components and theme about 96% lines (the generated shadcn primitives in
 `components/ui/` are excluded).
 
 **Negative tests required by the task**
@@ -150,8 +157,9 @@ frontend pages, components and theme 98% lines (the generated shadcn primitives 
 ## User interface
 
 - **Components:** [shadcn/ui](https://ui.shadcn.com) (Radix primitives + Tailwind CSS). Every
-  screen is a shadcn `Card`. The navbar shows "Account Portal", with **Log in** / **Register**
-  as buttons when signed out and **Profile**, **Change password** and **Log out** when signed in.
+  screen is a shadcn `Card`. The navbar shows "Account Portal" with **Home**, plus **Log in** /
+  **Register** as buttons when signed out, or **Profile**, **Change password** and **Log out**
+  when signed in.
 - **Forms:** React Hook Form + Zod with **live validation** (`mode: 'onChange'`): each field
   shows or clears its error as you type. Required fields are marked `*`, explained by a "Fields
   marked * are required" note, and announced as required to screen readers via
@@ -168,8 +176,10 @@ frontend pages, components and theme 98% lines (the generated shadcn primitives 
   technology" section of **sample articles** (labelled as sample content) and trending topics.
 - **Navigation:** Home, Log in and Register (or Home, Profile, Change password and Log out) on
   desktop. On small screens a **burger button opens a side drawer** with the same links. The
-  drawer is a native modal `<dialog>`: focus is trapped inside, Escape or the backdrop closes it,
-  and focus returns to the burger button.
+  drawer is a native modal `<dialog>` that slides in from the right over a fading backdrop
+  (CSS keyframes; disabled when the OS asks for reduced motion): focus starts on the close
+  button and is trapped inside, Escape or the backdrop closes it, and focus returns to the burger
+  button.
 - **Phone:** an international phone input (`react-phone-number-input`, built on Google's
   libphonenumber) with a searchable shadcn country picker (flag + calling code). The number is
   validated against the selected country's numbering plan and sent in E.164
@@ -209,7 +219,8 @@ AWS_PROFILE=<your-profile> npm run deploy
 | `Region`            | deployment region                  |
 
 Other useful commands: `npm run synth` (generate the CloudFormation template without
-deploying) and `npm run cdk -w infra -- diff` (show what a deploy would change).
+deploying) and `AWS_PROFILE=<your-profile> npm run diff -w infra` (show what a deploy would
+change). After the one-time CI setup below, every push to `main` deploys automatically.
 
 **Cost:** with light use, everything stays within the AWS free tier or costs cents: on-demand
 DynamoDB, Lambda, HTTP API, CloudFront, S3, and Cognito Lite (free up to 10,000 monthly active
@@ -221,9 +232,24 @@ users).
 AWS_PROFILE=<your-profile> npm run destroy
 ```
 
-This removes every resource in the stack, including the table, User Pool, bucket contents and
-log groups, which all have `RemovalPolicy.DESTROY`. The CDK bootstrap stack (`CDKToolkit`) is
-shared and not removed.
+This deletes the `TeqoPortal` stack and **all of its data**: the DynamoDB table (every profile),
+the Cognito User Pool (every account), the site bucket and its files, CloudFront, the API, the
+Lambdas and their log groups. Nothing in the template is retained; a CDK test enforces that.
+
+What stays, by design or because CloudFormation does not own it:
+
+- **One small log group** created by Lambda itself (not CloudFormation) the first time CDK's
+  bucket-cleanup helper runs: `/aws/lambda/TeqoPortal-CustomS3AutoDeleteObjects…`. Remove it, and
+  any other leftover `TeqoPortal` Lambda log groups, with:
+
+  ```bash
+  AWS_PROFILE=<your-profile> aws logs describe-log-groups --log-group-name-prefix /aws/lambda/TeqoPortal- \
+    --query 'logGroups[].logGroupName' --output text | xargs -n1 -r \
+    env AWS_PROFILE=<your-profile> aws logs delete-log-group --log-group-name
+  ```
+
+- **The CI stack** (`TeqoPortalCi`), if you set up CI/CD: remove it with `npm run ci:destroy`.
+- **The CDK bootstrap stack** (`CDKToolkit`): shared by every CDK app in the account and region.
 
 ## CI/CD
 
@@ -253,9 +279,11 @@ sequenceDiagram
 **How access is limited**
 
 - The `TeqoPortalCi` stack ([infra/lib/ci-stack.ts](infra/lib/ci-stack.ts)) creates the GitHub
-  OIDC identity provider and a deploy role. The role's trust policy accepts only tokens for
-  `repo:<owner>/<repo>:ref:refs/heads/main`, so forks, other branches and pull requests cannot
-  use it.
+  OIDC identity provider and a deploy role. The role's trust policy accepts only tokens whose
+  subject is this repository's `main` branch
+  (`repo:<owner>@<owner-id>/<repo>@<repo-id>:ref:refs/heads/main` with GitHub's immutable
+  subjects, which also pin the IDs), so forks, other branches, pull requests and look-alike
+  repositories cannot use it.
 - The role's only permission is `sts:AssumeRole` on the CDK bootstrap roles
   (`cdk-hnb659fds-*`). It can deploy through CDK and do nothing else directly. Sessions last at
   most 1 hour.
@@ -274,8 +302,9 @@ commands (or change the defaults in `infra/bin/app.ts`). If the repository uses 
 **immutable OIDC subjects** (which contain the owner and repository IDs), also pass
 `-c githubSubjectPrefix=<prefix>`, taking the prefix from
 `gh api repos/<owner>/<repo>/actions/oidc/customization/sub --jq .sub_claim_prefix`. Otherwise
-AWS rejects the token with "Not authorized to perform sts:AssumeRoleWithWebIdentity". An AWS account can have only one
-GitHub OIDC provider; if one already exists, remove it from the stack and pass its ARN instead.
+AWS rejects the token with "Not authorized to perform sts:AssumeRoleWithWebIdentity". An AWS
+account can have only one GitHub OIDC provider; if one already exists, remove it from the stack
+and pass its ARN instead.
 To remove CI access: `AWS_PROFILE=<your-profile> npm run ci:destroy`.
 
 ## Configuration and environment variables
@@ -320,15 +349,17 @@ Open the `SiteUrl` output in a browser.
 
 1. **Home:** the landing page introduces Kashif Ahmad and shows sample AI and technology content.
    Try the burger menu on a narrow window and the theme switcher (sun/moon icon).
-2. **Register:** go to **Register** and fill in your email, a password (at least 8 characters
-   with upper and lower case letters, a number and a symbol), your first and last name, and
-   optionally a phone number in international format (`+358401234567`).
-   - Try an invalid email or a weak password: each field shows its own error.
+2. **Register:** go to **Register** and fill in your first name, last name, email and a password
+   (at least 8 characters with upper and lower case letters, a number and a symbol; the checklist
+   ticks off each rule and the eye button shows what you typed). Optionally add a phone number:
+   pick the country in the picker (Finland is preselected), then type the number.
+   - Try an invalid email or a weak password: each field shows its own error as you type.
    - Register the same email twice: the second attempt shows "An account with this email
      already exists" on the email field.
-3. **Confirm email:** Cognito emails a 6-digit code. Enter it in the six boxes within 5 minutes (the
-   countdown shows the time left), or use **Send a new code**. A wrong code is rejected with a clear message. Check your spam folder
-   too; Cognito's default sender is limited to 50 emails a day, which is enough for a demo.
+3. **Confirm email:** Cognito emails a 6-digit code. Enter it in the six boxes within 5 minutes
+   (the countdown shows the time left), or use **Send a new code**. A wrong code is rejected with
+   a clear message, and an expired one locks the boxes until you send a new code. Check your spam
+   folder too; Cognito's default sender is limited to 50 emails a day, which is enough for a demo.
 4. **Log in:** after confirmation you land on **Log in** with your email filled in. A wrong
    password shows "Incorrect email or password." Logging in before confirming offers a link back
    to the code step.
@@ -363,8 +394,8 @@ The API allows CORS from `http://localhost:5173` for this purpose.
 
 - **No passwords or tokens in DynamoDB:** the profile item holds only `userId`, `email`,
   `firstName`, `lastName`, `phone`, `createdAt` and `updatedAt`. A unit test checks this.
-- **No long-lived AWS keys** in the repo, the bundle or CI. Lambdas use execution roles; the
-  frontend needs no AWS credentials at all.
+- **No long-lived AWS keys** in the repo, the bundle or CI. Lambdas use execution roles, CI uses
+  GitHub OIDC with a 1-hour, deploy-only role, and the frontend needs no AWS credentials at all.
 - **App client without a secret**, `preventUserExistenceErrors` on, token revocation on, access
   and ID tokens valid for 1 hour, refresh tokens for 7 days.
 - **Least-privilege IAM per function**, pinned by CDK tests.
@@ -391,11 +422,15 @@ The full reasoning is in [docs/DECISIONS.md](docs/DECISIONS.md). In short:
 | One Lambda per route, least privilege                          | smallest possible blast radius                                                                                     |
 | sessionStorage + refresh before expiry; CSP                    | survives reloads, ends with the tab; the CSP limits XSS impact                                                     |
 | `RemovalPolicy.DESTROY`                                        | one-command teardown for a demo (would be `RETAIN` + PITR in production)                                           |
+| shadcn/ui + Tailwind tokens, light/dark/system themes          | accessible primitives, one place to change every colour                                                            |
+| Strict CSP kept; CSP-safe component choices                    | the main defence for tokens in sessionStorage; E2E fails on any CSP violation                                      |
+| 5-minute code expiry in the UI                                 | Cognito's 24-hour code lifetime is fixed; server-side expiry would need our own codes via SES                      |
+| GitHub Actions + OIDC                                          | no AWS keys in CI; the role only works for this repo's `main` and can only deploy through CDK                      |
 
 ## Limitations and next steps
 
 - **Email delivery:** Cognito's built-in sender (50 emails a day). Production would use Amazon
-  SES with a verified domain.
+  SES with a verified domain, which would also allow server-enforced 5-minute codes (decision 18).
 - **Custom domain:** the site uses the `*.cloudfront.net` URL. A Route 53 domain and an ACM
   certificate would be added in production.
 - **CI/CD:** in place (see [CI/CD](#cicd)). Next: a staging stage that deploys first, a manual

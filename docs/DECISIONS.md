@@ -145,9 +145,16 @@ production.
 
 ## 13. Everything is removed by one command
 
-- **Decision:** the table, User Pool, bucket (with `autoDeleteObjects`) and log groups use
-  `RemovalPolicy.DESTROY`.
+- **Decision:** the table, User Pool, bucket (with `autoDeleteObjects`) and every log group use
+  `RemovalPolicy.DESTROY`. That includes the log group of CDK's site-deployment helper Lambda,
+  which CDK would otherwise create with `Retain`. A CDK test fails if any resource in the
+  template is retained.
 - **Why:** the task asks for one-command teardown, and this is a demo with no data to keep.
+- **Known leftover:** CDK's bucket-cleanup helper (used by `autoDeleteObjects`) is a
+  CloudFormation custom-resource provider without an explicit log group, so Lambda creates
+  `/aws/lambda/TeqoPortal-CustomS3AutoDeleteObjects…` at runtime, outside the stack. The README's
+  Destroy section gives the one-line command to remove it. The shared `CDKToolkit` bootstrap
+  stack and the separate CI stack are kept on purpose.
 - **In production:** `RETAIN` plus point-in-time recovery on the table, and deletion protection
   on the User Pool.
 
@@ -161,18 +168,19 @@ production.
   This covers rejection without verified claims, cross-user edits, the read-only email, and a
   rollback caused by a real DynamoDB failure.
 - **Infrastructure** (Vitest + `aws-cdk-lib/assertions`): the security-relevant template:
-  authorizer placement, IAM actions, private bucket, OAC, CSP, password policy and client
-  secret.
+  authorizer placement, IAM actions, private bucket, OAC, CSP, password policy, client secret,
+  nothing retained on destroy, and the CI role's trust policy and permissions.
 - **Frontend component** (Vitest + React Testing Library + MSW): every screen through the real
   router and providers, with Cognito and the API mocked at the network level. Tests query by
   accessible role and label, so they also check accessibility.
 - **E2E** (Playwright): the production build against an in-memory Cognito and API fake
-  (`e2e/support/mock-backend.ts`), covering the full journey plus negative and keyboard tests.
+  (`e2e/support/mock-backend.ts`), covering the full journey plus negative and keyboard tests,
+  the theme switch, and the mobile drawer on a phone-sized viewport.
 - **Negative tests required by the task:** duplicate registration (unit, integration, component,
   E2E), wrong password (component, E2E), expired token (component: 401 and failed refresh; E2E),
   editing someone else's profile (unit, integration).
 - **Coverage:** an 80% line threshold, enforced on the backend services, repositories and
-  identity adapter, and on the frontend pages, components and theme (currently 100% and about 98%).
+  identity adapter, and on the frontend pages, components and theme (currently 100% and about 96%).
   shadcn's generated primitives (`components/ui/`) are excluded as vendored code.
 - **CSP in E2E:** Playwright serves every page with the production Content-Security-Policy and
   fails a test on any `securitypolicyviolation`. This is how the Zod eval probe (decision 16)
