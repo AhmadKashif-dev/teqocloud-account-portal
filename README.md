@@ -8,7 +8,7 @@ log in and out, change their password, and view and edit their own profile.
 - **Identity:** Amazon Cognito User Pool; protected routes use a Cognito JWT authorizer
 - **Data:** Amazon DynamoDB, one profile item per user, keyed by the Cognito `sub`
 - **Infrastructure:** AWS CDK v2 (TypeScript); one command deploys, one destroys
-- **Tests:** 138 tests (unit, integration, component, E2E) that run offline with one command
+- **Tests:** 142 tests (unit, integration, component, E2E) that run offline with one command
 
 ---
 
@@ -21,6 +21,7 @@ log in and out, change their password, and view and edit their own profile.
 - [Test](#test)
 - [Deploy](#deploy)
 - [Destroy](#destroy)
+- [CI/CD](#cicd)
 - [Configuration and environment variables](#configuration-and-environment-variables)
 - [Trying each feature](#trying-each-feature)
 - [Local development](#local-development)
@@ -126,7 +127,7 @@ npm test                 # everything: unit → integration → E2E (Docker must
 
 | Command                                                       | What runs                                                                                   | Tools                                                 |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `npm run test:unit`                                           | backend unit (52), frontend component (52), CDK template (15)                               | Vitest, aws-sdk-client-mock, RTL, MSW, CDK assertions |
+| `npm run test:unit`                                           | backend unit (52), frontend component (52), CDK templates (19)                              | Vitest, aws-sdk-client-mock, RTL, MSW, CDK assertions |
 | `npm run test:integration`                                    | backend handlers + repository against DynamoDB Local (13)                                   | Vitest, Testcontainers                                |
 | `npm run test:e2e`                                            | production build in Chromium against a mocked Cognito and API, under the production CSP (6) | Playwright                                            |
 | `npm run coverage`                                            | coverage, with an 80% line threshold on the backend service layer and frontend forms        | Vitest + v8                                           |
@@ -209,6 +210,55 @@ AWS_PROFILE=<your-profile> npm run destroy
 This removes every resource in the stack, including the table, User Pool, bucket contents and
 log groups, which all have `RemovalPolicy.DESTROY`. The CDK bootstrap stack (`CDKToolkit`) is
 shared and not removed.
+
+## CI/CD
+
+GitHub Actions tests every change and deploys every push to `main` (including merged pull
+requests). **No AWS keys are stored in GitHub**: each run gets temporary credentials through
+OpenID Connect (OIDC).
+
+| Workflow                                     | Runs on                                 | Does                                                                                     |
+| -------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [`ci.yml`](.github/workflows/ci.yml)         | pull requests, pushes to other branches | lint, format check, typecheck, `npm test` (all tests), coverage thresholds               |
+| [`deploy.yml`](.github/workflows/deploy.yml) | pushes to `main`, or run by hand        | the same tests, then `cdk deploy TeqoPortal`, then a smoke test of the live site and API |
+| [`test.yml`](.github/workflows/test.yml)     | called by both                          | the shared test job                                                                      |
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub Actions (main)
+    participant STS as AWS STS
+    participant CDK as CDK bootstrap roles
+    participant CFN as CloudFormation
+    GH->>GH: tests pass
+    GH->>STS: AssumeRoleWithWebIdentity (OIDC token: repo + branch)
+    STS-->>GH: 1-hour credentials for the GitHub deploy role
+    GH->>CDK: sts:AssumeRole (deploy / file-publishing roles)
+    CDK->>CFN: update the TeqoPortal stack
+```
+
+**How access is limited**
+
+- The `TeqoPortalCi` stack ([infra/lib/ci-stack.ts](infra/lib/ci-stack.ts)) creates the GitHub
+  OIDC identity provider and a deploy role. The role's trust policy accepts only tokens for
+  `repo:<owner>/<repo>:ref:refs/heads/main`, so forks, other branches and pull requests cannot
+  use it.
+- The role's only permission is `sts:AssumeRole` on the CDK bootstrap roles
+  (`cdk-hnb659fds-*`). It can deploy through CDK and do nothing else directly. Sessions last at
+  most 1 hour.
+- Actions are pinned to full commit SHAs. Deploys run one at a time (`concurrency`).
+
+**One-time setup** (already done for the original repository)
+
+```bash
+AWS_PROFILE=<your-profile> npm run ci:diff     # review what will be created
+AWS_PROFILE=<your-profile> npm run ci:deploy   # creates the OIDC provider + deploy role
+gh variable set AWS_DEPLOY_ROLE_ARN --body "<DeployRoleArn output>"
+```
+
+For a fork or another repository, pass `-c githubRepository=<owner>/<repo>` to the `cdk`
+commands (or change the default in `infra/bin/app.ts`). An AWS account can have only one
+GitHub OIDC provider; if one already exists, remove it from the stack and pass its ARN instead.
+To remove CI access: `AWS_PROFILE=<your-profile> npm run ci:destroy`.
 
 ## Configuration and environment variables
 
@@ -328,8 +378,9 @@ The full reasoning is in [docs/DECISIONS.md](docs/DECISIONS.md). In short:
   SES with a verified domain.
 - **Custom domain:** the site uses the `*.cloudfront.net` URL. A Route 53 domain and an ACM
   certificate would be added in production.
-- **CI/CD:** not included. A GitHub Actions workflow would run `npm test`, then deploy through
-  GitHub OIDC to a least-privilege role, with no stored keys.
+- **CI/CD:** in place (see [CI/CD](#cicd)). Next: a staging stage that deploys first, a manual
+  approval for production (GitHub environment protection), and post-deploy E2E against the real
+  stack with a dedicated test user.
 - **Roles:** add Cognito groups (for example `admin`), which appear in the token as
   `cognito:groups`. Check them in the authorizer (scopes) or the service layer, and add admin
   routes such as `GET /users`.

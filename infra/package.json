@@ -5,13 +5,17 @@
   "type": "module",
   "scripts": {
     "cdk": "cdk",
-    "synth": "cdk synth",
-    "diff": "cdk diff",
-    "deploy": "cdk deploy --all --outputs-file cdk-outputs.json",
-    "destroy": "cdk destroy --all",
+    "synth": "cdk synth TeqoPortal",
+    "diff": "cdk diff TeqoPortal",
+    "deploy": "cdk deploy TeqoPortal --outputs-file cdk-outputs.json",
+    "destroy": "cdk destroy TeqoPortal",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "config:local": "node scripts/write-local-config.mjs"
+    "config:local": "node scripts/write-local-config.mjs",
+    "deploy:ci": "cdk deploy TeqoPortal --outputs-file cdk-outputs.json --require-approval never",
+    "ci:diff": "cdk diff TeqoPortalCi",
+    "ci:deploy": "cdk deploy TeqoPortalCi",
+    "ci:destroy": "cdk destroy TeqoPortalCi"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.278.0",

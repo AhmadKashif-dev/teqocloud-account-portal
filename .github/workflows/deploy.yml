@@ -1,0 +1,73 @@
+# On every push to main (including merged pull requests): run all tests, then deploy.
+#
+# No AWS keys are stored anywhere. GitHub issues a short-lived OIDC token for this run;
+# AWS exchanges it for temporary credentials of the deploy role created by the TeqoPortalCi
+# stack, which trusts only this repository's main branch. Set its ARN as the repository
+# variable AWS_DEPLOY_ROLE_ARN (Settings → Secrets and variables → Actions → Variables).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits rather than cancelling a deploy halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-1
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  deploy:
+    name: Deploy to AWS
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # lets the job request the OIDC token for AWS
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Get temporary AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: github-deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build the SPA
+        run: npm run build
+
+      - name: Deploy the TeqoPortal stack
+        run: npm run deploy:ci -w infra
+
+      - name: Smoke test the live site and API
+        run: |
+          site=$(jq -r .TeqoPortal.SiteUrl infra/cdk-outputs.json)
+          api=$(jq -r .TeqoPortal.ApiUrl infra/cdk-outputs.json)
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$site/")" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$site/config.json")" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$api/profile")" = 401
+          {
+            echo "### Deployed"
+            echo "- Site: $site"
+            echo "- API: $api"
+            echo "- Commit: \`${GITHUB_SHA::7}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

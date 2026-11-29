@@ -213,3 +213,21 @@ production.
     violation on every page load. It was caught and harmless, but noisy.
 - **Why keep the strict CSP instead of loosening it:** it is the main defence for tokens in
   sessionStorage (decision 9). The E2E suite now proves the UI works under it.
+
+## 17. CI/CD with GitHub Actions and OIDC
+
+- **Decision:** `ci.yml` tests every pull request; `deploy.yml` tests and then deploys every push
+  to `main`. AWS access comes from GitHub's OIDC tokens exchanged for a 1-hour session of a
+  deploy role. The role trusts only `repo:<owner>/<repo>:ref:refs/heads/main` and may only
+  assume the CDK bootstrap roles.
+- **Why:** the task forbids long-lived AWS keys in CI. With OIDC there is nothing to leak or
+  rotate, and the trust policy, not a secret, decides who can deploy. Delegating to the
+  bootstrap roles keeps the CI role tiny: what CloudFormation may change is governed by the
+  bootstrap execution policy (decision 7).
+- **The CI stack is separate** (`TeqoPortalCi`) and deployed by hand once. CI deploys only
+  `TeqoPortal`, so a workflow can never widen its own permissions.
+- **Safety:** actions pinned to commit SHAs, one deploy at a time, tests must pass first, and a
+  smoke test (site 200, `config.json` 200, API 401 without a token) after each deploy.
+- **In production:** a staging stage, a required reviewer on the production environment (the
+  trust condition would then use `environment:production`), and a narrower bootstrap execution
+  policy.
