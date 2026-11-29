@@ -4,7 +4,8 @@
  * Cognito itself accepts a sign-up confirmation code for 24 hours and that is not
  * configurable. The UI enforces a shorter window: it remembers when a code was sent (per
  * email, for this tab) and locks the code input once it is older than 5 minutes, so the
- * user has to request a fresh one. See docs/DECISIONS.md for the server-side alternative.
+ * user has to request a fresh one. Enforcing it on the server would mean sending our own codes
+ * (for example through Amazon SES) instead of Cognito's.
  */
 export const CODE_LIFETIME_MS = 5 * 60 * 1000;
 

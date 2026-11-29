@@ -96,13 +96,12 @@ enforces this in the browser.
 │   ├── src/index.css        Tailwind, the colour tokens for both themes, drawer animations
 │   ├── public/theme-init.js applies the saved theme before React renders (no flash)
 │   └── e2e/                 Playwright tests + in-memory Cognito/API fake
-├── infra/                   CDK app
-│   ├── bin/app.ts           entry point
-│   ├── lib/portal-stack.ts  the app stack: wires the constructs, deploys the SPA and config.json
-│   ├── lib/ci-stack.ts      the CI stack: GitHub OIDC provider + deploy role (deployed once)
-│   ├── lib/constructs/      data (DynamoDB), auth (Cognito), api (Lambdas + HTTP API), hosting
-│   └── test/                template assertions for both stacks
-└── docs/DECISIONS.md        design decisions and trade-offs
+└── infra/                   CDK app
+    ├── bin/app.ts           entry point
+    ├── lib/portal-stack.ts  the app stack: wires the constructs, deploys the SPA and config.json
+    ├── lib/ci-stack.ts      the CI stack: GitHub OIDC provider + deploy role (deployed once)
+    ├── lib/constructs/      data (DynamoDB), auth (Cognito), api (Lambdas + HTTP API), hosting
+    └── test/                template assertions for both stacks
 ```
 
 npm workspaces: one `npm install` and one lockfile at the root.
@@ -170,8 +169,8 @@ frontend pages, components and theme about 96% lines (the generated shadcn primi
   that says what it will do ("Show password" / "Hide password").
 - **Email confirmation:** shadcn's InputOTP, six one-digit boxes that accept digits only, with
   one-time-code autofill. A **5-minute countdown** runs from when the code was sent; when it
-  reaches zero the boxes lock and the user must send a new code (see design decision 18 for why
-  this is enforced in the UI).
+  reaches zero the boxes lock and the user must send a new code. This is enforced in the UI
+  because Cognito's own code lifetime is a fixed 24 hours (see Limitations and next steps).
 - **Home page** (`/`, public): an introduction to Kashif Ahmad with skills, and an "AI &
   technology" section of **sample articles** (labelled as sample content) and trending topics.
 - **Navigation:** Home, Log in and Register (or Home, Profile, Change password and Log out) on
@@ -407,7 +406,7 @@ The API allows CORS from `http://localhost:5173` for this purpose.
 
 ## Design choices
 
-The full reasoning is in [docs/DECISIONS.md](docs/DECISIONS.md). In short:
+The main choices and why:
 
 | Choice                                                         | Why                                                                                                                |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -430,7 +429,8 @@ The full reasoning is in [docs/DECISIONS.md](docs/DECISIONS.md). In short:
 ## Limitations and next steps
 
 - **Email delivery:** Cognito's built-in sender (50 emails a day). Production would use Amazon
-  SES with a verified domain, which would also allow server-enforced 5-minute codes (decision 18).
+  SES with a verified domain, which would also allow server-enforced 5-minute codes (our own
+  codes, stored hashed with an expiry and confirmed through the API).
 - **Custom domain:** the site uses the `*.cloudfront.net` URL. A Route 53 domain and an ACM
   certificate would be added in production.
 - **CI/CD:** in place (see [CI/CD](#cicd)). Next: a staging stage that deploys first, a manual
