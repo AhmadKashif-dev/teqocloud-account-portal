@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { loadSession } from './auth/session';
@@ -136,7 +136,8 @@ describe('routing and session', () => {
     await user.click(within(mobileNav).getByRole('link', { name: 'Register' }));
 
     expect(await screen.findByRole('heading', { name: 'Create an account' })).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The drawer slides out, then closes.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(burger).toHaveAttribute('aria-expanded', 'false');
   });
 
@@ -154,8 +155,11 @@ describe('routing and session', () => {
     ).toEqual(['Home', 'Profile', 'Change password']);
     expect(within(drawer).getByRole('button', { name: 'Log out' })).toBeInTheDocument();
 
+    expect(within(drawer).getByRole('button', { name: 'Close menu' })).toHaveFocus();
+
     await user.click(within(drawer).getByRole('button', { name: 'Close menu' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(drawer).toHaveAttribute('data-state', 'closing');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('starts in the saved theme', async () => {

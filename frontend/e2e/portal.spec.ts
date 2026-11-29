@@ -175,6 +175,17 @@ test('home page and the mobile menu drawer', async ({ page }) => {
   await page.getByRole('button', { name: 'Open menu' }).click();
   const drawer = page.getByRole('dialog', { name: 'Menu' });
   await expect(drawer).toBeVisible();
+  await expect(drawer).toHaveAttribute('data-state', 'open');
+  // Slides in from the right edge and ends flush with it.
+  await expect
+    .poll(async () => {
+      const box = await drawer.boundingBox();
+      return box ? Math.round(box.x + box.width) : null;
+    })
+    .toBe(390);
+  // No focus outline on the drawer panel itself; focus starts on the close button.
+  await expect(drawer.getByRole('button', { name: 'Close menu' })).toBeFocused();
+  expect(await drawer.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
   await expect(drawer.getByRole('link')).toHaveText(['Home', 'Log in', 'Register']);
 
   // Escape closes it and focus returns to the burger button.

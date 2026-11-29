@@ -144,3 +144,68 @@
 [data-input-otp] + * {
   pointer-events: all !important;
 }
+
+/*
+ * Mobile menu drawer (components/MobileNavDrawer.tsx): a native <dialog> that slides in from
+ * the right over a fading backdrop, and slides out again before it closes. Keyframes (not
+ * @starting-style transitions) so it animates the same in Safari, Chrome and Firefox.
+ */
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes drawer-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes drawer-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes drawer-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.drawer {
+  /* iOS-style deceleration on the way in, quicker acceleration on the way out. */
+  --drawer-in: 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  --drawer-out: 220ms cubic-bezier(0.4, 0, 1, 1);
+  will-change: transform;
+}
+.drawer::backdrop {
+  background: oklch(0 0 0 / 55%);
+}
+.drawer[data-state='open'] {
+  animation: drawer-in var(--drawer-in) both;
+}
+.drawer[data-state='open']::backdrop {
+  animation: drawer-backdrop-in 320ms ease-out both;
+}
+.drawer[data-state='closing'] {
+  animation: drawer-out var(--drawer-out) both;
+}
+.drawer[data-state='closing']::backdrop {
+  animation: drawer-backdrop-out 220ms ease-in both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer,
+  .drawer::backdrop {
+    animation: none !important;
+  }
+}
