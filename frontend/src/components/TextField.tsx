@@ -1,47 +1,33 @@
-import { useId, type InputHTMLAttributes, type Ref } from 'react';
+import { useId, type ComponentProps, type ReactNode } from 'react';
+import { Input } from '@/components/ui/input';
+import { FieldShell, fieldIds } from './FieldShell';
 
-interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
+interface TextFieldProps extends Omit<ComponentProps<'input'>, 'required'> {
   label: string;
+  required?: boolean;
   error?: string;
-  hint?: string;
-  ref?: Ref<HTMLInputElement>;
+  hint?: ReactNode;
 }
 
 /**
- * A labelled input. The label is tied to the input, and the hint and error are announced
- * by screen readers through aria-describedby; aria-invalid marks a field with an error.
+ * A labelled shadcn Input. The hint and error are announced through aria-describedby,
+ * aria-invalid marks an error, and aria-required marks a required field. (The native
+ * `required` attribute is not used, so the browser's own popups don't compete with the
+ * form's live validation.)
  */
-export function TextField({ label, error, hint, id, required, ref, ...input }: TextFieldProps) {
+export function TextField({ label, error, hint, id, required, ...input }: TextFieldProps) {
   const generatedId = useId();
-  const inputId = id ?? generatedId;
-  const hintId = hint ? `${inputId}-hint` : undefined;
-  const errorId = error ? `${inputId}-error` : undefined;
-  const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
+  const ids = fieldIds(id ?? generatedId, hint, error);
 
   return (
-    <div className="field">
-      <label htmlFor={inputId}>
-        {label}
-        {required ? null : <span className="optional"> (optional)</span>}
-      </label>
-      {hint ? (
-        <p id={hintId} className="hint">
-          {hint}
-        </p>
-      ) : null}
-      <input
-        ref={ref}
-        id={inputId}
+    <FieldShell label={label} required={required} hint={hint} error={error} ids={ids}>
+      <Input
+        id={ids.inputId}
         aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
+        aria-describedby={ids.describedBy}
         aria-required={required || undefined}
         {...input}
       />
-      {error ? (
-        <p id={errorId} className="field-error">
-          {error}
-        </p>
-      ) : null}
-    </div>
+    </FieldShell>
   );
 }

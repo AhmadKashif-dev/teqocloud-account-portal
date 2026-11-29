@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { loadSession } from './auth/session';
@@ -9,7 +9,7 @@ import { renderApp, signIn } from './test/render';
 
 describe('routing and session', () => {
   it('sends signed-out visitors from protected pages to the login page', async () => {
-    renderApp('/change-password');
+    await renderApp('/change-password');
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument();
   });
 
@@ -22,10 +22,10 @@ describe('routing and session', () => {
         },
       }),
     );
-    const { user } = renderApp('/change-password');
+    const { user } = await renderApp('/change-password');
 
     await user.type(await screen.findByLabelText(/^Email/), 'ada@example.com');
-    await user.type(screen.getByLabelText(/^Password/), 'Str0ng!Passw0rd');
+    await user.type(screen.getByLabelText(/^Password\*?$/), 'Str0ng!Passw0rd');
     await user.click(screen.getByRole('button', { name: 'Log in' }));
 
     expect(await screen.findByRole('heading', { name: 'Change password' })).toBeInTheDocument();
@@ -34,7 +34,7 @@ describe('routing and session', () => {
   it('keeps signed-in users away from login and register', async () => {
     signIn();
     server.use(http.get(`${API_URL}/profile`, () => HttpResponse.json(PROFILE)));
-    renderApp('/login');
+    await renderApp('/login');
     expect(await screen.findByRole('heading', { name: 'Your profile' })).toBeInTheDocument();
   });
 
@@ -45,7 +45,7 @@ describe('routing and session', () => {
       http.get(`${API_URL}/profile`, () => HttpResponse.json(PROFILE)),
       cognito({ GlobalSignOut: (body) => ((revoked = body.AccessToken), cognitoOk({})) }),
     );
-    const { user } = renderApp('/profile');
+    const { user } = await renderApp('/profile');
 
     await user.click(await screen.findByRole('button', { name: 'Log out' }));
 
@@ -63,7 +63,7 @@ describe('routing and session', () => {
       http.get(`${API_URL}/profile`, () => HttpResponse.json(PROFILE)),
       cognito({ GlobalSignOut: () => cognitoError('InternalErrorException', 'boom', 500) }),
     );
-    const { user } = renderApp('/profile');
+    const { user } = await renderApp('/profile');
 
     await user.click(await screen.findByRole('button', { name: 'Log out' }));
 
@@ -72,12 +72,55 @@ describe('routing and session', () => {
   });
 
   it('shows a not-found page for unknown routes', async () => {
-    renderApp('/nope');
+    await renderApp('/nope');
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   });
 
+  it('shows "Account Portal" and Log in / Register as buttons when signed out', async () => {
+    await renderApp('/login');
+
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(screen.getByRole('link', { name: 'Account Portal' })).toBeInTheDocument();
+    expect(screen.queryByText(/TeqoCloud/)).not.toBeInTheDocument();
+    for (const name of ['Log in', 'Register']) {
+      const link = within(nav).getByRole('link', { name });
+      expect(link).toHaveAttribute('data-slot', 'button');
+    }
+    expect(within(nav).getByRole('link', { name: 'Log in' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('switches between light, dark and system themes and remembers the choice', async () => {
+    const { user } = await renderApp('/login');
+    const html = document.documentElement;
+
+    await user.click(screen.getByRole('button', { name: /Change theme/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Dark' }));
+    expect(html).toHaveClass('dark');
+    expect(localStorage.getItem('portal.theme')).toBe('dark');
+
+    await user.click(screen.getByRole('button', { name: 'Theme: dark. Change theme' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Light' }));
+    expect(html).not.toHaveClass('dark');
+    expect(localStorage.getItem('portal.theme')).toBe('light');
+
+    await user.click(screen.getByRole('button', { name: 'Theme: light. Change theme' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'System' }));
+    expect(localStorage.getItem('portal.theme')).toBeNull();
+    expect(html).not.toHaveClass('dark'); // jsdom reports no OS dark-mode preference
+  });
+
+  it('starts in the saved theme', async () => {
+    localStorage.setItem('portal.theme', 'dark');
+    await renderApp('/login');
+    expect(document.documentElement).toHaveClass('dark');
+    expect(screen.getByRole('button', { name: 'Theme: dark. Change theme' })).toBeInTheDocument();
+  });
+
   it('offers a skip link to the main content for keyboard users', async () => {
-    const { user } = renderApp('/login');
+    const { user } = await renderApp('/login');
     await user.tab();
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveFocus();
   });

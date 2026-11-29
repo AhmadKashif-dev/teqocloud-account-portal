@@ -1,13 +1,16 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { CognitoError } from '../auth/cognito';
 import { cognitoMessage } from '../auth/messages';
 import { FormAlert } from '../components/FormAlert';
+import { PageCard } from '../components/PageCard';
+import { RequiredNote } from '../components/RequiredNote';
 import { SubmitButton } from '../components/SubmitButton';
 import { TextField } from '../components/TextField';
+import { TextLink } from '../components/TextLink';
 import { usePageTitle } from '../components/usePageTitle';
 import { loginSchema, type LoginValues } from '../validation';
 
@@ -30,6 +33,7 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
+    mode: 'onChange',
     defaultValues: { email: state.email ?? '', password: '' },
   });
 
@@ -53,9 +57,9 @@ export function LoginPage() {
         setFormError(
           <>
             Please confirm your email before logging in.{' '}
-            <Link to={`/register?confirm=${encodeURIComponent(getValues('email'))}`}>
+            <TextLink to={`/register?confirm=${encodeURIComponent(getValues('email'))}`}>
               Enter your code
-            </Link>
+            </TextLink>
           </>,
         );
       } else if (err instanceof CognitoError && err.code === 'PasswordResetRequiredException') {
@@ -67,11 +71,19 @@ export function LoginPage() {
   }
 
   return (
-    <>
-      <h1>Log in</h1>
+    <PageCard
+      title="Log in"
+      description="Welcome back. Log in with your email and password."
+      footer={
+        <span>
+          New here? <TextLink to="/register">Create an account</TextLink>
+        </span>
+      }
+    >
       <FormAlert kind="info">{notice}</FormAlert>
       <FormAlert kind="error">{formError}</FormAlert>
-      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <RequiredNote />
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="grid gap-5">
         <TextField
           label="Email"
           type="email"
@@ -88,15 +100,10 @@ export function LoginPage() {
           error={errors.password?.message}
           {...register('password')}
         />
-        <div className="actions">
-          <SubmitButton busy={isSubmitting} busyLabel="Logging in…">
-            Log in
-          </SubmitButton>
-        </div>
+        <SubmitButton busy={isSubmitting} busyLabel="Logging in…">
+          Log in
+        </SubmitButton>
       </form>
-      <p>
-        New here? <Link to="/register">Create an account</Link>
-      </p>
-    </>
+    </PageCard>
   );
 }

@@ -1,14 +1,17 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { SessionExpiredError, useAuth } from '../auth/AuthContext';
 import { CognitoError } from '../auth/cognito';
 import { cognitoMessage } from '../auth/messages';
 import { FormAlert } from '../components/FormAlert';
+import { PageCard } from '../components/PageCard';
+import { PasswordRequirements } from '../components/PasswordRequirements';
+import { RequiredNote } from '../components/RequiredNote';
 import { SubmitButton } from '../components/SubmitButton';
 import { TextField } from '../components/TextField';
 import { usePageTitle } from '../components/usePageTitle';
-import { PASSWORD_HINT, changePasswordSchema, type ChangePasswordValues } from '../validation';
+import { changePasswordSchema, type ChangePasswordValues } from '../validation';
 
 export function ChangePasswordPage() {
   usePageTitle('Change password');
@@ -17,15 +20,19 @@ export function ChangePasswordPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<ChangePasswordValues>({
     resolver: zodResolver(changePasswordSchema),
+    mode: 'onChange',
     defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' },
   });
 
+  // Re-renders only when this field changes, to update the live checklist.
+  const password = useWatch({ control, name: 'newPassword' });
   async function onSubmit(values: ChangePasswordValues) {
     setFormError(null);
     setSuccess(null);
@@ -61,27 +68,27 @@ export function ChangePasswordPage() {
   }
 
   return (
-    <>
-      <h1>Change password</h1>
+    <PageCard title="Change password" description="Choose a new password for your account.">
       <FormAlert kind="success">{success}</FormAlert>
       <FormAlert kind="error">{formError}</FormAlert>
-      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <RequiredNote />
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="grid gap-5">
         <TextField
           label="Current password"
           type="password"
           autoComplete="current-password"
           required
           error={errors.currentPassword?.message}
-          {...register('currentPassword')}
+          {...register('currentPassword', { deps: ['newPassword'] })}
         />
         <TextField
           label="New password"
           type="password"
           autoComplete="new-password"
           required
-          hint={PASSWORD_HINT}
+          hint={<PasswordRequirements password={password} />}
           error={errors.newPassword?.message}
-          {...register('newPassword')}
+          {...register('newPassword', { deps: ['confirmPassword'] })}
         />
         <TextField
           label="Repeat new password"
@@ -91,12 +98,10 @@ export function ChangePasswordPage() {
           error={errors.confirmPassword?.message}
           {...register('confirmPassword')}
         />
-        <div className="actions">
-          <SubmitButton busy={isSubmitting} busyLabel="Changing password…">
-            Change password
-          </SubmitButton>
-        </div>
+        <SubmitButton busy={isSubmitting} busyLabel="Changing password…">
+          Change password
+        </SubmitButton>
       </form>
-    </>
+    </PageCard>
   );
 }

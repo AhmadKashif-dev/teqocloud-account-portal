@@ -1,14 +1,15 @@
+import { Button } from '@/components/ui/button';
 import { Link } from 'react-router';
+import { PageCard } from '../components/PageCard';
 import { usePageTitle } from '../components/usePageTitle';
 
 export function NotFoundPage() {
   usePageTitle('Page not found');
   return (
-    <>
-      <h1>Page not found</h1>
-      <p>
+    <PageCard title="Page not found" description="The page you were looking for doesn't exist.">
+      <Button asChild className="justify-self-start">
         <Link to="/profile">Go to your profile</Link>
-      </p>
-    </>
+      </Button>
+    </PageCard>
   );
 }

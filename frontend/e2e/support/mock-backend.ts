@@ -8,6 +8,23 @@ import type { Page, Route } from '@playwright/test';
  */
 
 export const REGION = 'eu-west-1';
+
+/**
+ * The production Content-Security-Policy (infra/lib/constructs/hosting.ts), with
+ * connect-src pointed at the mocked API. Served on every page so the E2E run fails if any
+ * component (Radix, cmdk, flags, Tailwind) needs something the real policy would block.
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  `connect-src 'self' https://api.e2e.test https://cognito-idp.${'eu-west-1'}.amazonaws.com`,
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
 export const API_URL = 'https://api.e2e.test';
 const COGNITO_URL = `https://cognito-idp.${REGION}.amazonaws.com/`;
 export const CONFIRMATION_CODE = '123456';
@@ -46,6 +63,24 @@ export class MockBackend {
   readonly apiCalls: Array<{ method: string; path: string; body?: unknown }> = [];
 
   async install(page: Page): Promise<void> {
+    // Lowest priority (registered first): add the CSP header to HTML documents only.
+    await page.route('**/*', async (route) => {
+      if (route.request().resourceType() !== 'document') return route.fallback();
+      const response = await route.fetch();
+      return route.fulfill({
+        response,
+        headers: { ...response.headers(), 'content-security-policy': CSP },
+      });
+    });
+    // Record CSP violations so tests can assert there are none.
+    await page.addInitScript(() => {
+      (window as unknown as { __cspViolations: string[] }).__cspViolations = [];
+      document.addEventListener('securitypolicyviolation', (event) => {
+        (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
+          `${event.violatedDirective} blocked ${event.blockedURI || 'inline'}`,
+        );
+      });
+    });
     await page.route('**/config.json', (route) =>
       route.fulfill({
         json: {
@@ -58,6 +93,12 @@ export class MockBackend {
     );
     await page.route(COGNITO_URL, (route) => this.cognito(route));
     await page.route(`${API_URL}/**`, (route) => this.api(route));
+  }
+
+  async cspViolations(page: Page): Promise<string[]> {
+    return page.evaluate(
+      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    );
   }
 
   /** Simulates every access and refresh token expiring (e.g. the user was away for days). */

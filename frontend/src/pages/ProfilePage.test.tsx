@@ -18,12 +18,12 @@ describe('Profile page', () => {
         return HttpResponse.json(PROFILE);
       }),
     );
-    renderApp('/profile');
+    await renderApp('/profile');
 
     expect(screen.getByRole('status')).toHaveTextContent('Loading your profile');
     expect(await screen.findByLabelText(/^First name/)).toHaveValue('Ada');
     expect(screen.getByLabelText(/^Last name/)).toHaveValue('Lovelace');
-    expect(screen.getByLabelText(/^Phone number/)).toHaveValue('+358401234567');
+    expect(screen.getByLabelText(/^Phone number/)).toHaveValue('+358 40 1234567');
     const email = screen.getByLabelText(/^Email/);
     expect(email).toHaveValue('ada@example.com');
     expect(email).toHaveAttribute('readonly');
@@ -46,7 +46,7 @@ describe('Profile page', () => {
         });
       }),
     );
-    const { user } = renderApp('/profile');
+    const { user } = await renderApp('/profile');
 
     const firstName = await screen.findByLabelText(/^First name/);
     await user.clear(firstName);
@@ -68,7 +68,7 @@ describe('Profile page', () => {
       http.get(`${API_URL}/profile`, () => HttpResponse.json(PROFILE)),
       http.put(`${API_URL}/profile`, () => (puts++, HttpResponse.json(PROFILE))),
     );
-    const { user } = renderApp('/profile');
+    const { user } = await renderApp('/profile');
 
     await user.clear(await screen.findByLabelText(/^Last name/));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -87,7 +87,7 @@ describe('Profile page', () => {
         }),
       ),
     );
-    const { user } = renderApp('/profile');
+    const { user } = await renderApp('/profile');
 
     await user.type(await screen.findByLabelText(/^First name/), 'x');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -98,7 +98,7 @@ describe('Profile page', () => {
   it('discards unsaved edits', async () => {
     signIn();
     server.use(http.get(`${API_URL}/profile`, () => HttpResponse.json(PROFILE)));
-    const { user } = renderApp('/profile');
+    const { user } = await renderApp('/profile');
 
     const firstName = await screen.findByLabelText(/^First name/);
     const discard = screen.getByRole('button', { name: 'Discard changes' });
@@ -119,7 +119,7 @@ describe('Profile page', () => {
           : HttpResponse.json(PROFILE),
       ),
     );
-    const { user } = renderApp('/profile');
+    const { user } = await renderApp('/profile');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
@@ -134,7 +134,7 @@ describe('Profile page', () => {
         HttpResponse.json({ message: 'Unauthorized' }, { status: 401 }),
       ),
     );
-    renderApp('/profile');
+    await renderApp('/profile');
 
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -160,7 +160,7 @@ describe('Profile page', () => {
         return HttpResponse.json(PROFILE);
       }),
     );
-    renderApp('/profile');
+    await renderApp('/profile');
 
     expect(await screen.findByLabelText(/^First name/)).toHaveValue('Ada');
     expect(authorization).toBe(`Bearer ${fresh.AccessToken}`);
@@ -174,7 +174,7 @@ describe('Profile page', () => {
         InitiateAuth: () => cognitoError('NotAuthorizedException', 'Refresh Token has expired'),
       }),
     );
-    renderApp('/profile');
+    await renderApp('/profile');
 
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument();
     await waitFor(() =>

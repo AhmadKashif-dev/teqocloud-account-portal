@@ -2,10 +2,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '../auth/AuthContext';
 import { CognitoError } from '../auth/cognito';
 import { cognitoMessage } from '../auth/messages';
 import { FormAlert } from '../components/FormAlert';
+import { PageCard } from '../components/PageCard';
+import { RequiredNote } from '../components/RequiredNote';
 import { SubmitButton } from '../components/SubmitButton';
 import { TextField } from '../components/TextField';
 import { confirmSchema, type ConfirmValues } from '../validation';
@@ -22,7 +25,11 @@ export function ConfirmEmailForm({ email, destination }: { email: string; destin
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm<ConfirmValues>({ resolver: zodResolver(confirmSchema), defaultValues: { code: '' } });
+  } = useForm<ConfirmValues>({
+    resolver: zodResolver(confirmSchema),
+    mode: 'onChange',
+    defaultValues: { code: '' },
+  });
 
   async function onSubmit({ code }: ConfirmValues) {
     setFormError(null);
@@ -73,32 +80,38 @@ export function ConfirmEmailForm({ email, destination }: { email: string; destin
   }
 
   return (
-    <>
-      <h1>Confirm your email</h1>
-      <p>
-        We sent a 6-digit code to <strong>{destination ?? email}</strong>. Enter it below to
-        activate your account.
-      </p>
+    <PageCard
+      title="Confirm your email"
+      description={
+        <>
+          We sent a 6-digit code to{' '}
+          <strong className="text-foreground">{destination ?? email}</strong>. Enter it below to
+          activate your account.
+        </>
+      }
+    >
       <FormAlert kind="error">{formError}</FormAlert>
       <FormAlert kind="success">{info}</FormAlert>
-      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <RequiredNote />
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="grid gap-5">
         <TextField
           label="Verification code"
           inputMode="numeric"
           autoComplete="one-time-code"
+          maxLength={6}
           required
           error={errors.code?.message}
           {...register('code')}
         />
-        <div className="actions">
+        <div className="flex flex-wrap gap-3">
           <SubmitButton busy={isSubmitting} busyLabel="Confirming…">
             Confirm email
           </SubmitButton>
-          <button type="button" className="secondary" onClick={resend} disabled={resending}>
+          <Button type="button" variant="outline" onClick={resend} disabled={resending}>
             {resending ? 'Sending…' : 'Send a new code'}
-          </button>
+          </Button>
         </div>
       </form>
-    </>
+    </PageCard>
   );
 }

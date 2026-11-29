@@ -7,9 +7,12 @@ import { cognito, cognitoError, cognitoOk } from '../test/msw/handlers';
 import { server } from '../test/msw/server';
 import { renderApp } from '../test/render';
 
-async function logIn(user: ReturnType<typeof renderApp>['user'], password = STRONG_PASSWORD) {
+async function logIn(
+  user: Awaited<ReturnType<typeof renderApp>>['user'],
+  password = STRONG_PASSWORD,
+) {
   await user.type(screen.getByLabelText(/^Email/), 'ada@example.com');
-  await user.type(screen.getByLabelText(/^Password/), password);
+  await user.type(screen.getByLabelText(/^Password\*?$/), password);
   await user.click(screen.getByRole('button', { name: 'Log in' }));
 }
 
@@ -25,7 +28,7 @@ describe('Login page', () => {
       }),
       http.get(`${API_URL}/profile`, () => HttpResponse.json(PROFILE)),
     );
-    const { user } = renderApp('/login');
+    const { user } = await renderApp('/login');
 
     await logIn(user);
 
@@ -45,7 +48,7 @@ describe('Login page', () => {
           cognitoError('NotAuthorizedException', 'Incorrect username or password.'),
       }),
     );
-    const { user } = renderApp('/login');
+    const { user } = await renderApp('/login');
 
     await logIn(user, 'Wrong!Passw0rd');
 
@@ -60,7 +63,7 @@ describe('Login page', () => {
         InitiateAuth: () => cognitoError('UserNotConfirmedException', 'User is not confirmed.'),
       }),
     );
-    const { user } = renderApp('/login');
+    const { user } = await renderApp('/login');
 
     await logIn(user);
     await user.click(await screen.findByRole('link', { name: 'Enter your code' }));
@@ -71,7 +74,7 @@ describe('Login page', () => {
 
   it('explains when an account needs a password reset', async () => {
     server.use(cognito({ InitiateAuth: () => cognitoError('PasswordResetRequiredException') }));
-    const { user } = renderApp('/login');
+    const { user } = await renderApp('/login');
 
     await logIn(user);
 
@@ -82,7 +85,7 @@ describe('Login page', () => {
     server.use(
       http.post('https://cognito-idp.eu-west-1.amazonaws.com/', () => HttpResponse.error()),
     );
-    const { user } = renderApp('/login');
+    const { user } = await renderApp('/login');
 
     await logIn(user);
 
@@ -92,7 +95,7 @@ describe('Login page', () => {
   });
 
   it('requires both fields', async () => {
-    const { user } = renderApp('/login');
+    const { user } = await renderApp('/login');
 
     await user.click(screen.getByRole('button', { name: 'Log in' }));
 

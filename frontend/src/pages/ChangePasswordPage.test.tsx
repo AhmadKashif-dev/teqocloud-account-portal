@@ -9,7 +9,7 @@ import { renderApp, signIn } from '../test/render';
 const NEW_PASSWORD = 'N3w!Passw0rd';
 
 async function submit(
-  user: ReturnType<typeof renderApp>['user'],
+  user: Awaited<ReturnType<typeof renderApp>>['user'],
   {
     current = STRONG_PASSWORD,
     next = NEW_PASSWORD,
@@ -36,7 +36,7 @@ describe('Change password page', () => {
         },
       }),
     );
-    const { user } = renderApp('/change-password');
+    const { user } = await renderApp('/change-password');
 
     await submit(user);
 
@@ -54,7 +54,7 @@ describe('Change password page', () => {
     signIn();
     let calls = 0;
     server.use(cognito({ ChangePassword: () => (calls++, cognitoOk({})) }));
-    const { user } = renderApp('/change-password');
+    const { user } = await renderApp('/change-password');
 
     await submit(user, { next: STRONG_PASSWORD });
 
@@ -66,7 +66,7 @@ describe('Change password page', () => {
 
   it('enforces the password policy and a matching repeat', async () => {
     signIn();
-    const { user } = renderApp('/change-password');
+    const { user } = await renderApp('/change-password');
 
     await submit(user, { next: 'weakpassword', repeat: 'different' });
 
@@ -84,7 +84,7 @@ describe('Change password page', () => {
           cognitoError('NotAuthorizedException', 'Incorrect username or password.'),
       }),
     );
-    const { user } = renderApp('/change-password');
+    const { user } = await renderApp('/change-password');
 
     await submit(user, { current: 'Wrong!Passw0rd' });
 
@@ -97,7 +97,7 @@ describe('Change password page', () => {
   it('reports a new password that Cognito rejects', async () => {
     signIn();
     server.use(cognito({ ChangePassword: () => cognitoError('InvalidPasswordException') }));
-    const { user } = renderApp('/change-password');
+    const { user } = await renderApp('/change-password');
 
     await submit(user);
 
@@ -109,7 +109,7 @@ describe('Change password page', () => {
   it('reports throttling', async () => {
     signIn();
     server.use(cognito({ ChangePassword: () => cognitoError('LimitExceededException') }));
-    const { user } = renderApp('/change-password');
+    const { user } = await renderApp('/change-password');
 
     await submit(user);
 
@@ -124,7 +124,7 @@ describe('Change password page', () => {
           cognitoError('NotAuthorizedException', 'Access Token has been revoked'),
       }),
     );
-    const { user } = renderApp('/change-password');
+    const { user } = await renderApp('/change-password');
 
     await submit(user);
 

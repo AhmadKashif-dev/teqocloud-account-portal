@@ -11,22 +11,33 @@ test.beforeEach(async ({ page }) => {
   await backend.install(page);
 });
 
+// Every test also proves the app works under the production Content-Security-Policy.
+test.afterEach(async ({ page }) => {
+  expect(await backend.cspViolations(page)).toEqual([]);
+});
+
 async function logIn(page: Page, email: string, password: string) {
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel(/^Password\*?$/).fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
 }
 
 test('full journey: register, confirm, log in, edit profile, change password, log out', async ({
   page,
 }) => {
-  // Register
+  // Register: name first, then email, password, and a US phone number via the country picker
   await page.goto('/register');
-  await page.getByLabel('Email').fill('grace@example.com');
-  await page.getByLabel('Password').fill(PASSWORD);
   await page.getByLabel('First name').fill('Grace');
   await page.getByLabel('Last name').fill('Hopper');
-  await page.getByLabel('Phone number').fill('+15551234567');
+  await page.getByLabel('Email').fill('grace@example.com');
+  await page.getByLabel(/^Password\*?$/).fill(PASSWORD);
+  await expect(page.getByRole('list', { name: 'Password requirements' })).toContainText(
+    'A symbol (met)',
+  );
+  await page.getByRole('button', { name: /^Country code: Finland/ }).click();
+  await page.getByPlaceholder('Search country or code…').fill('United States');
+  await page.getByRole('option', { name: /United States/ }).click();
+  await page.getByLabel('Phone number').fill('2015550123');
   await page.getByRole('button', { name: 'Create account' }).click();
 
   // Confirm email
@@ -37,17 +48,24 @@ test('full journey: register, confirm, log in, edit profile, change password, lo
   // Log in (email is prefilled after confirmation)
   await expect(page.getByRole('status')).toHaveText('Email confirmed. You can now log in.');
   await expect(page.getByLabel('Email')).toHaveValue('grace@example.com');
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel(/^Password\*?$/).fill(PASSWORD);
   await page.getByRole('button', { name: 'Log in' }).click();
 
-  // View profile
+  // View profile: the phone came through as E.164 and is shown formatted
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByLabel('First name')).toHaveValue('Grace');
   await expect(page.getByLabel('Email')).toHaveValue('grace@example.com');
   await expect(page.getByLabel('Email')).not.toBeEditable();
+  await expect(page.getByLabel('Phone number')).toHaveValue('+1 201 555 0123');
+  expect(backend.apiCalls.find((c) => c.path === '/register')?.body).toMatchObject({
+    phone: '+12015550123',
+  });
 
-  // Edit profile
+  // Edit profile (live validation shows and clears errors while typing)
+  await page.getByLabel('First name').fill('');
+  await expect(page.getByText('First name is required')).toBeVisible();
   await page.getByLabel('First name').fill('Rear Admiral Grace');
+  await expect(page.getByText('First name is required')).toBeHidden();
   await page.getByLabel('Phone number').fill('');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('status')).toHaveText('Your profile has been saved.');
@@ -58,7 +76,7 @@ test('full journey: register, confirm, log in, edit profile, change password, lo
   // Change password
   await page.getByRole('link', { name: 'Change password' }).click();
   await page.getByLabel('Current password').fill(PASSWORD);
-  await page.getByLabel('New password', { exact: true }).fill(NEW_PASSWORD);
+  await page.getByLabel(/^New password\*?$/).fill(NEW_PASSWORD);
   await page.getByLabel('Repeat new password').fill(NEW_PASSWORD);
   await page.getByRole('button', { name: 'Change password' }).click();
   await expect(page.getByRole('status')).toHaveText('Your password has been changed.');
@@ -72,7 +90,7 @@ test('full journey: register, confirm, log in, edit profile, change password, lo
   // The old password no longer works; the new one does
   await logIn(page, 'grace@example.com', PASSWORD);
   await expect(page.getByRole('alert')).toHaveText('Incorrect email or password.');
-  await page.getByLabel('Password', { exact: true }).fill(NEW_PASSWORD);
+  await page.getByLabel(/^Password\*?$/).fill(NEW_PASSWORD);
   await page.getByRole('button', { name: 'Log in' }).click();
   await expect(page.getByRole('heading', { name: 'Your profile' })).toBeVisible();
 });
@@ -80,10 +98,10 @@ test('full journey: register, confirm, log in, edit profile, change password, lo
 test('duplicate registration shows an error on the email field', async ({ page }) => {
   backend.seedUser('taken@example.com', PASSWORD);
   await page.goto('/register');
-  await page.getByLabel('Email').fill('taken@example.com');
-  await page.getByLabel('Password').fill(PASSWORD);
   await page.getByLabel('First name').fill('Second');
   await page.getByLabel('Last name').fill('Try');
+  await page.getByLabel('Email').fill('taken@example.com');
+  await page.getByLabel(/^Password\*?$/).fill(PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
 
   await expect(page.getByText('An account with this email already exists')).toBeVisible();
@@ -117,6 +135,7 @@ test('an expired session sends the user back to log in', async ({ page }) => {
 test('the login form works with the keyboard alone', async ({ page }) => {
   backend.seedUser('ada@example.com', PASSWORD);
   await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
 
   await page.keyboard.press('Tab'); // skip link
   await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
@@ -127,4 +146,18 @@ test('the login form works with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('Enter');
 
   await expect(page.getByRole('heading', { name: 'Your profile' })).toBeVisible();
+});
+
+test('the theme can be switched to dark and survives a reload', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+
+  await page.getByRole('button', { name: /Change theme/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  const background = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  expect(background).not.toBe('rgb(255, 255, 255)');
 });

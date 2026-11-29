@@ -7,7 +7,7 @@ import { server } from '../test/msw/server';
 import { renderApp } from '../test/render';
 
 async function fillForm(
-  user: ReturnType<typeof renderApp>['user'],
+  user: Awaited<ReturnType<typeof renderApp>>['user'],
   overrides: Record<string, string> = {},
 ) {
   const values = {
@@ -19,7 +19,7 @@ async function fillForm(
     ...overrides,
   };
   for (const [label, value] of Object.entries(values)) {
-    if (value) await user.type(screen.getByLabelText(new RegExp(`^${label}`)), value);
+    if (value) await user.type(screen.getByLabelText(new RegExp(`^${label}\\*?$`)), value);
   }
 }
 
@@ -27,17 +27,86 @@ describe('Register page', () => {
   it('shows field errors and sends nothing when the form is invalid', async () => {
     let requests = 0;
     server.use(http.post(`${API_URL}/register`, () => (requests++, HttpResponse.json({}))));
-    const { user } = renderApp('/register');
+    const { user } = await renderApp('/register');
 
-    await fillForm(user, { Email: 'not-an-email', Password: 'weak', 'Phone number': '0401234' });
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Enter a valid email address')).toBeInTheDocument();
-    expect(screen.getByText('Password must be at least 8 characters')).toBeInTheDocument();
-    expect(screen.getByText('Use international format, e.g. +358401234567')).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Email/)).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getByLabelText(/^Email/)).toHaveFocus();
+    expect(await screen.findByText('First name is required')).toBeInTheDocument();
+    expect(screen.getByText('Last name is required')).toBeInTheDocument();
+    expect(screen.getByText('Email is required')).toBeInTheDocument();
+    expect(screen.getByText('Password is required')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^First name/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/^First name/)).toHaveFocus();
     expect(requests).toBe(0);
+  });
+
+  it('validates each field live, while the user types', async () => {
+    const { user } = await renderApp('/register');
+
+    await user.type(screen.getByLabelText(/^Email/), 'ada@');
+    expect(await screen.findByText('Enter a valid email address')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Email/), 'example.com');
+    await waitFor(() =>
+      expect(screen.queryByText('Enter a valid email address')).not.toBeInTheDocument(),
+    );
+
+    await user.type(screen.getByLabelText(/^Phone number/), '0401');
+    expect(
+      await screen.findByText('Enter a valid phone number for the selected country'),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Phone number/), '234567');
+    await waitFor(() =>
+      expect(
+        screen.queryByText('Enter a valid phone number for the selected country'),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it('ticks off the password requirements as the user types', async () => {
+    const { user } = await renderApp('/register');
+    const checklist = screen.getByRole('list', { name: 'Password requirements' });
+    expect(checklist).toHaveTextContent('At least 8 characters (not met)');
+
+    await user.type(screen.getByLabelText(/^Password\*?$/), 'abcDEF12');
+
+    expect(checklist).toHaveTextContent('At least 8 characters (met)');
+    expect(checklist).toHaveTextContent('An uppercase letter (met)');
+    expect(checklist).toHaveTextContent('A symbol (not met)');
+    expect(await screen.findByText('Password must contain a symbol')).toBeInTheDocument();
+  });
+
+  it('marks required fields with an asterisk and lists them in the right order', async () => {
+    await renderApp('/register');
+
+    const labels = [...document.querySelectorAll('form label')].map((label) => label.textContent);
+    expect(labels).toEqual(['First name*', 'Last name*', 'Email*', 'Password*', 'Phone number']);
+    expect(screen.getByLabelText(/^Email/)).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByLabelText(/^Phone number/)).not.toHaveAttribute('aria-required');
+  });
+
+  it('lets the user pick a country code for the phone number', async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.post(`${API_URL}/register`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          { email: 'ada@example.com', confirmationRequired: true },
+          { status: 201 },
+        );
+      }),
+    );
+    const { user } = await renderApp('/register');
+
+    await user.click(screen.getByRole('button', { name: /^Country code: Finland \+358/ }));
+    await user.type(screen.getByPlaceholderText('Search country or code…'), 'Swed');
+    await user.click(await screen.findByRole('option', { name: /Sweden/ }));
+    expect(screen.getByRole('button', { name: /^Country code: Sweden \+46/ })).toBeInTheDocument();
+
+    await fillForm(user, { 'Phone number': '701234567' });
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await screen.findByRole('heading', { name: 'Confirm your email' });
+    expect(body?.phone).toBe('+46701234567');
   });
 
   it('shows a duplicate email as an error on the email field', async () => {
@@ -48,7 +117,7 @@ describe('Register page', () => {
         }),
       ),
     );
-    const { user } = renderApp('/register');
+    const { user } = await renderApp('/register');
 
     await fillForm(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
@@ -78,9 +147,9 @@ describe('Register page', () => {
         );
       }),
     );
-    const { user } = renderApp('/register');
+    const { user } = await renderApp('/register');
 
-    await fillForm(user, { 'Phone number': '+358401234567' });
+    await fillForm(user, { 'Phone number': '040 1234567' });
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(screen.getByRole('button', { name: 'Creating account…' })).toBeDisabled();
@@ -97,7 +166,7 @@ describe('Register page', () => {
 
   it('shows a server-wide error when the API is unreachable', async () => {
     server.use(http.post(`${API_URL}/register`, () => HttpResponse.error()));
-    const { user } = renderApp('/register');
+    const { user } = await renderApp('/register');
 
     await fillForm(user);
     await user.click(screen.getByRole('button', { name: 'Create account' }));
@@ -119,14 +188,14 @@ describe('Confirm email step', () => {
         },
       }),
     );
-    const { user } = renderApp('/register?confirm=ada%40example.com');
+    const { user } = await renderApp('/register?confirm=ada%40example.com');
 
-    await user.type(screen.getByLabelText('Verification code'), '000000');
+    await user.type(screen.getByLabelText(/^Verification code/), '000000');
     await user.click(screen.getByRole('button', { name: 'Confirm email' }));
     expect(await screen.findByText(/That code is not correct/)).toBeInTheDocument();
 
-    await user.clear(screen.getByLabelText('Verification code'));
-    await user.type(screen.getByLabelText('Verification code'), '123456');
+    await user.clear(screen.getByLabelText(/^Verification code/));
+    await user.type(screen.getByLabelText(/^Verification code/), '123456');
     await user.click(screen.getByRole('button', { name: 'Confirm email' }));
 
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument();
@@ -136,19 +205,19 @@ describe('Confirm email step', () => {
   });
 
   it('validates the code format locally', async () => {
-    const { user } = renderApp('/register?confirm=ada%40example.com');
+    const { user } = await renderApp('/register?confirm=ada%40example.com');
 
-    await user.type(screen.getByLabelText('Verification code'), '12');
+    await user.type(screen.getByLabelText(/^Verification code/), '12');
     await user.click(screen.getByRole('button', { name: 'Confirm email' }));
 
-    expect(await screen.findByText('Enter the 6-digit code from the email')).toBeInTheDocument();
+    expect(await screen.findByText('The code is 6 digits')).toBeInTheDocument();
   });
 
   it('explains an expired code', async () => {
     server.use(cognito({ ConfirmSignUp: () => cognitoError('ExpiredCodeException', 'expired') }));
-    const { user } = renderApp('/register?confirm=ada%40example.com');
+    const { user } = await renderApp('/register?confirm=ada%40example.com');
 
-    await user.type(screen.getByLabelText('Verification code'), '123456');
+    await user.type(screen.getByLabelText(/^Verification code/), '123456');
     await user.click(screen.getByRole('button', { name: 'Confirm email' }));
 
     expect(await screen.findByText(/That code has expired/)).toBeInTheDocument();
@@ -164,9 +233,9 @@ describe('Confirm email step', () => {
           ),
       }),
     );
-    const { user } = renderApp('/register?confirm=ada%40example.com');
+    const { user } = await renderApp('/register?confirm=ada%40example.com');
 
-    await user.type(screen.getByLabelText('Verification code'), '123456');
+    await user.type(screen.getByLabelText(/^Verification code/), '123456');
     await user.click(screen.getByRole('button', { name: 'Confirm email' }));
 
     expect(
@@ -179,7 +248,7 @@ describe('Confirm email step', () => {
     server.use(
       cognito({ ResendConfirmationCode: (body) => ((resent = body.Username), cognitoOk({})) }),
     );
-    const { user } = renderApp('/register?confirm=ada%40example.com');
+    const { user } = await renderApp('/register?confirm=ada%40example.com');
 
     await user.click(screen.getByRole('button', { name: 'Send a new code' }));
 
@@ -191,7 +260,7 @@ describe('Confirm email step', () => {
 
   it('reports throttling when resending too often', async () => {
     server.use(cognito({ ResendConfirmationCode: () => cognitoError('LimitExceededException') }));
-    const { user } = renderApp('/register?confirm=ada%40example.com');
+    const { user } = await renderApp('/register?confirm=ada%40example.com');
 
     await user.click(screen.getByRole('button', { name: 'Send a new code' }));
 

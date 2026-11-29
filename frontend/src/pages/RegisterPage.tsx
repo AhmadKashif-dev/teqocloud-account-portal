@@ -1,17 +1,22 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm, type Path } from 'react-hook-form';
-import { Link, useSearchParams } from 'react-router';
+import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
+import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/useApi';
 import { FormAlert } from '../components/FormAlert';
+import { PageCard } from '../components/PageCard';
+import { PasswordRequirements } from '../components/PasswordRequirements';
+import { PhoneField } from '../components/PhoneField';
+import { RequiredNote } from '../components/RequiredNote';
 import { SubmitButton } from '../components/SubmitButton';
 import { TextField } from '../components/TextField';
+import { TextLink } from '../components/TextLink';
 import { usePageTitle } from '../components/usePageTitle';
-import { PASSWORD_HINT, registerSchema, type RegisterValues } from '../validation';
+import { registerSchema, type RegisterValues } from '../validation';
 import { ConfirmEmailForm } from './ConfirmEmailForm';
 
-const FIELDS: Array<Path<RegisterValues>> = ['email', 'password', 'firstName', 'lastName', 'phone'];
+const FIELDS: Array<Path<RegisterValues>> = ['firstName', 'lastName', 'email', 'password', 'phone'];
 
 export function RegisterPage() {
   const api = useApi();
@@ -24,22 +29,23 @@ export function RegisterPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
+    control,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { email: '', password: '', firstName: '', lastName: '', phone: '' },
+    mode: 'onChange',
+    defaultValues: { firstName: '', lastName: '', email: '', password: '', phone: '' },
   });
+  // Re-renders only when this field changes, to update the live checklist.
+  const password = useWatch({ control, name: 'password' });
   usePageTitle(pending ? 'Confirm your email' : 'Create an account');
 
   async function onSubmit(values: RegisterValues) {
     setFormError(null);
     try {
-      const result = await api.register({
-        ...values,
-        ...(values.phone ? {} : { phone: undefined }),
-      });
+      const result = await api.register({ ...values, phone: values.phone || undefined });
       setPending({ email: result.email, destination: result.codeDeliveryDestination });
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0) {
@@ -61,10 +67,34 @@ export function RegisterPage() {
   if (pending) return <ConfirmEmailForm email={pending.email} destination={pending.destination} />;
 
   return (
-    <>
-      <h1>Create an account</h1>
+    <PageCard
+      title="Create an account"
+      description="Register to manage your profile."
+      footer={
+        <span>
+          Already have an account? <TextLink to="/login">Log in</TextLink>
+        </span>
+      }
+    >
       <FormAlert kind="error">{formError}</FormAlert>
-      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+      <RequiredNote />
+      <form onSubmit={handleSubmit(onSubmit)} noValidate className="grid gap-5">
+        <div className="grid gap-5 sm:grid-cols-2">
+          <TextField
+            label="First name"
+            autoComplete="given-name"
+            required
+            error={errors.firstName?.message}
+            {...register('firstName')}
+          />
+          <TextField
+            label="Last name"
+            autoComplete="family-name"
+            required
+            error={errors.lastName?.message}
+            {...register('lastName')}
+          />
+        </div>
         <TextField
           label="Email"
           type="email"
@@ -78,41 +108,26 @@ export function RegisterPage() {
           type="password"
           autoComplete="new-password"
           required
-          hint={PASSWORD_HINT}
+          hint={<PasswordRequirements password={password} />}
           error={errors.password?.message}
           {...register('password')}
         />
-        <TextField
-          label="First name"
-          autoComplete="given-name"
-          required
-          error={errors.firstName?.message}
-          {...register('firstName')}
+        <Controller
+          control={control}
+          name="phone"
+          render={({ field }) => (
+            <PhoneField
+              label="Phone number"
+              hint="Optional. Pick your country, then type the number."
+              error={errors.phone?.message}
+              {...field}
+            />
+          )}
         />
-        <TextField
-          label="Last name"
-          autoComplete="family-name"
-          required
-          error={errors.lastName?.message}
-          {...register('lastName')}
-        />
-        <TextField
-          label="Phone number"
-          type="tel"
-          autoComplete="tel"
-          hint="International format, e.g. +358401234567"
-          error={errors.phone?.message}
-          {...register('phone')}
-        />
-        <div className="actions">
-          <SubmitButton busy={isSubmitting} busyLabel="Creating account…">
-            Create account
-          </SubmitButton>
-        </div>
+        <SubmitButton busy={isSubmitting} busyLabel="Creating account…">
+          Create account
+        </SubmitButton>
       </form>
-      <p>
-        Already have an account? <Link to="/login">Log in</Link>
-      </p>
-    </>
+    </PageCard>
   );
 }
